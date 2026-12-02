@@ -165,7 +165,6 @@ const TEXTS = {
   ctrMemory: () => t('err.ctrMemory', 'Not enough memory for the 3DS randomizer (it needs up to 4.5 GB). Close other programs and try again.'),
   ctrTimeout: () => t('err.ctrTimeout', 'The 3DS randomizer took too long and was stopped. Try again – a fast drive helps.'),
   randoFailed: (v) => t('err.randoFailed', 'The randomizer can’t build this game with these settings – its data isn’t where the randomizer expects it, as in some ROM hacks and releases. Try another preset, or play without the randomizer. (Randomizer error: {what})', v),
-  ownRandoFailed: (v) => t('err.ownRandoFailed', 'This game can’t be randomized: {error}. Try another preset, or play without the randomizer.', v),
   randoTimeout: () => t('err.randoTimeout', 'The randomizer took too long and was stopped. Try again.'),
   // a file the randomizer couldn't read or write (server/lib/toolchain.mjs ioFailure): {what} is the system's own words
   randoNoSpace: (v) => t('err.randoNoSpace', 'The disk ran full while the randomizer was writing {file} ({what}). Free up a few GB – a randomized 3DS game takes about 3 GB, plus about 1 GB while it is built – and build again.', { ...v, file: randoFile(v?.where) }),

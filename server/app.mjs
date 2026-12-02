@@ -54,7 +54,6 @@ import { acceptStream, refuse } from './lib/wsstream.mjs';
 import { overlaySnapshot, TEST_SPECIES, currentRunId } from '../shared/overlay.mjs';
 import { startPokelinkBridge, pokelinkPlayers, POKELINK_PORT } from './lib/pokelink.mjs';
 import { romDataFor } from './lib/romloc.mjs';
-import { inspectOwn } from './lib/ownrando.mjs';
 import { createStreamHub, streamSettings, streamMigration } from './lib/streamapi.mjs';
 import { COFFEE_CORNERS } from '../shared/coffee.mjs';
 import { LINKS } from '../shared/links.mjs';
@@ -1393,9 +1392,7 @@ export function startServer({ port = 7373, host = '127.0.0.1', background = true
     }
     // (missingTool: the game may be fine – Java or the randomizer is what's missing, the UI says so instead of "this
     // game can't be randomized"; the generation picks the trial run's values)
-    // a game UPR ZX can't load but souldew randomizes itself (server/lib/ownrando.mjs): no trial run, no Java
-    info = inspectOwn(patched.path, patched.header)
-      || await inspectRom(patched.path, { gen: matchCatalog({ crc: patched.crc, ...patched.header }, catalog())?.game?.generation || null });
+    info = await inspectRom(patched.path, { gen: matchCatalog({ crc: patched.crc, ...patched.header }, catalog())?.game?.generation || null });
     // another shiny rate: Gen 3–5 originals whose shiny check is where it should be (server/lib/shiny.mjs)
     const shiny = shinySupport(patched.path, { original: isOriginalRom(patched, patchId) });
     return { patched: { crc: patched.crc, baseCrc: patched.baseCrc, size: patched.size, header: patched.header, patchName: patched.patchName, system: patched.system }, info, shiny, log };

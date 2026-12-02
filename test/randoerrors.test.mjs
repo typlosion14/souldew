@@ -118,7 +118,7 @@ test('the wizard says why the randomizer is off; the new messages are translated
   const wizard = readFileSync(new URL('../web/views/soullink.mjs', import.meta.url), 'utf8');
   assert.match(wizard, /inspect\.info\?\.reason === 'randoCrash' \? \(solo \? t\('new\.randoCrashSolo'/);
   const app = readFileSync(new URL('../server/app.mjs', import.meta.url), 'utf8');
-  assert.match(app, /await inspectRom\(patched\.path, \{ gen: /);
+  assert.match(app, /info = await inspectRom\(patched\.path, \{ gen: /);
   const en = JSON.parse(readFileSync(new URL('../web/i18n/en.json', import.meta.url), 'utf8'));
   for (const lang of ['en', 'de', 'fr', 'es', 'it']) {
     const d = JSON.parse(readFileSync(new URL(`../web/i18n/${lang}.json`, import.meta.url), 'utf8'));
