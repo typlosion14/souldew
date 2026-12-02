@@ -2446,6 +2446,15 @@ export function startServer({ port = 7373, host = '127.0.0.1', background = true
           native.send(url.searchParams.get('id'), await readRaw(req, 80 * 1024 * 1024));
           return send(res, 200, { ok: true });
         }
+        // Play the running game without the window in front (a training bot): same guard as /api/native/cmd above
+        if (path === '/api/native/input' && req.method === 'POST') {
+          native.input((await readBody(req)).buttons);
+          return send(res, 200, { ok: true });
+        }
+        if (path === '/api/native/speed' && req.method === 'POST') {
+          native.speed((await readBody(req)).speed);
+          return send(res, 200, { ok: true });
+        }
         if (path === '/api/saves/solo' && req.method === 'GET') {
           const file = join(SOLO_SAVES, `${keyOf(url.searchParams.get('id'))}.sav`);
           return existsSync(file) ? send(res, 200, readFileSync(file)) : send(res, 404, { error: 'no save' });

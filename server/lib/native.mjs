@@ -597,4 +597,23 @@ export class NativeSessions extends CtrSessions {
     if (s.child.stdin.writableLength > 128 * 1024 * 1024) throw httpError(503, 'The game is busy', 'nativeBusy');
     s.child.stdin.write(this.check(body));
   }
+
+  /** Presses buttons on the running game (libretro joypad mask, bits as in web/lib/nativeplayer.mjs BIT) without the
+   *  page: the game's own session, no touch. For tools that play while the window is in the background. */
+  input(buttons) {
+    if (!Number.isInteger(buttons) || buttons < 0 || buttons > 0xfff) throw httpError(400, 'buttons: a 12-bit mask', 'badRequest');
+    const p = Buffer.alloc(17);
+    p.writeUInt32LE(buttons, 0);
+    const s = this.current;
+    if (!s) throw httpError(404, 'No game is running in the fast player', 'noNativeSession');
+    this.send(s.id, command(NCMD.INPUT, p));
+  }
+
+  /** Emulation speed 1–4 (×) of the running game. */
+  speed(x) {
+    if (!Number.isInteger(x) || x < 1 || x > 4) throw httpError(400, 'speed: 1, 2, 3 or 4', 'badRequest');
+    const s = this.current;
+    if (!s) throw httpError(404, 'No game is running in the fast player', 'noNativeSession');
+    this.send(s.id, command(NCMD.SPEED, Buffer.from(new Float32Array([x]).buffer)));
+  }
 }
