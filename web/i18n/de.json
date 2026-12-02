@@ -3018,6 +3018,7 @@
   "err.javaCrashMac": "Java stürzt auf diesem Mac ab, deshalb kann der Randomizer nicht laufen – meistens, weil der Systemintegritätsschutz (SIP) ausgeschaltet ist. Schalte SIP wieder ein und versuch es dann noch einmal.",
   "err.notHost": "Nur der Host kann die Regeln dieses Runs ändern",
   "err.randoFailed": "Der Randomizer kann dieses Spiel mit diesen Einstellungen nicht bauen – seine Daten liegen nicht dort, wo der Randomizer sie erwartet, wie bei manchen ROM-Hacks und Versionen. Probier ein anderes Preset oder spiel ohne Randomizer. (Randomizer-Fehler: {what})",
+  "err.ownRandoFailed": "Dieses Spiel lässt sich nicht randomisieren: {error}. Probier ein anderes Preset oder spiel ohne Randomizer.",
   "err.randoTimeout": "Der Randomizer hat zu lange gebraucht und wurde abgebrochen. Versuch es noch einmal.",
   "err.randoFile.game": "die Spieldatei",
   "err.randoFile.output": "das neue Spiel im Run-Ordner",

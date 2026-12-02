@@ -47,15 +47,15 @@ function memory() {
 
 const TID = 31337;
 const SID = 4242;
-function pk5({ pid, species = 495, level = 9, hp = 25, maxHp = 30, status = 0, item = 0, form = 0 }) {
+function pk5({ pid, species = 495, level = 9, hp = 25, maxHp = 30, status = 0, item = 0, form = 0, tid = TID, sid = SID }) {
   const mon = new Uint8Array(220);
   const dv = new DataView(mon.buffer);
   dv.setUint32(0, pid, true);
   dv.setUint16(0x08, species, true);
   dv.setUint16(0x0a, item, true);
   mon[0x40] = form << 3;
-  dv.setUint16(0x0c, TID, true);
-  dv.setUint16(0x0e, SID, true);
+  dv.setUint16(0x0c, tid, true);
+  dv.setUint16(0x0e, sid, true);
   dv.setUint32(0x88, status, true);
   mon[0x8c] = level;
   dv.setUint16(0x8e, hp, true);
@@ -460,4 +460,23 @@ test('Black: Rotom\'s forms – the form is read, and the battle panel gets the 
   assert.equal(spriteUrl(479, { gen: 5, form: 2 }), '/sprites/gen5/10009.png');
   assert.equal(spriteUrl(479, { gen: 5 }), '/sprites/gen5/479.png');
   assert.equal(spriteUrl(646, { gen: 5, form: 2, shiny: true }), '/sprites/gen5shiny/10022.png', 'Black Kyurem');
+});
+
+test('Gen 5 hack, party found by scanning: a leftover copy without a trainer (the catching demo Purrloin) is not the team', () => {
+  const e = findEntry(TABLE, { platform: 'nds', code: 'IMWE' });
+  const m = memory(); // the pointer at 0x02000024 stays empty: the scan decides
+  const demo = pk5({ pid: 0x06c31ff8, species: 509, level: 2, tid: 0, sid: 0 });
+  const team = [pk5({ pid: 0xb49c8581, species: 495, level: 7 }), pk5({ pid: 0x2242dcf9, species: 504, level: 4 })];
+  const put = (at, mons) => m.write(at, [6, 0, 0, 0, mons.length, 0, 0, 0, ...mons.flatMap((x) => [...x])]);
+  put(0x02100000, [demo]); // lower in memory than the real team
+  const only = readLiveParty(e, m.read, T, {});
+  assert.equal(only, null, 'a copy with no trainer alone: no team rather than a wrong one');
+  put(0x02200000, team);
+  const st = {};
+  assert.deepEqual(readLiveParty(e, m.read, T, st).party.map((x) => x.species), [495, 504]);
+  // the remembered address turns into the demo's copy: dropped, the real team found again
+  st.lastScan = 0;
+  put(0x02200000, [demo]);
+  put(0x02300000, team);
+  assert.deepEqual(readLiveParty(e, m.read, T, st)?.party.map((x) => x.species), [495, 504]);
 });

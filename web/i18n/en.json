@@ -1062,6 +1062,7 @@
   "err.presetNotFound": "Preset not found",
   "err.presetValues": "The preset’s settings are missing",
   "err.randoFailed": "The randomizer can’t build this game with these settings – its data isn’t where the randomizer expects it, as in some ROM hacks and releases. Try another preset, or play without the randomizer. (Randomizer error: {what})",
+  "err.ownRandoFailed": "This game can’t be randomized: {error}. Try another preset, or play without the randomizer.",
   "err.randoFile.game": "the game file",
   "err.randoFile.other": "a file",
   "err.randoFile.output": "the new game in the run folder",

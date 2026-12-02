@@ -3018,6 +3018,7 @@
   "err.javaCrashMac": "Java plante sur ce Mac, le randomizer ne peut donc pas tourner – le plus souvent parce que la protection de l’intégrité du système (SIP) est désactivée. Réactive SIP, puis réessaie.",
   "err.notHost": "Seul l’hôte peut modifier les règles de ce run",
   "err.randoFailed": "Le randomizer ne peut pas construire ce jeu avec ces réglages – ses données ne sont pas là où le randomizer les attend, comme dans certains ROM hacks et certaines versions. Essaie un autre preset, ou joue sans randomizer. (Erreur du randomizer : {what})",
+  "err.ownRandoFailed": "Ce jeu ne peut pas être randomisé : {error}. Essaie un autre preset, ou joue sans randomizer.",
   "err.randoTimeout": "Le randomizer a mis trop de temps et a été arrêté. Réessaie.",
   "err.randoFile.game": "le fichier du jeu",
   "err.randoFile.output": "le nouveau jeu dans le dossier du run",

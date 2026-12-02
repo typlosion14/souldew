@@ -1056,7 +1056,7 @@ function readDS(entry, read, T, state) {
   // 2) remembered address from a previous scan
   if (state.partyAddr) {
     const party = readPartyCore(read, state.partyAddr, size, gen, T);
-    if (party) return scannedResult(entry, read, T, state, party, size);
+    if (party && !foreignParty5(gen, party)) return scannedResult(entry, read, T, state, party, size);
     state.partyAddr = null;
   }
   // 3) full scan (throttled by the caller)
@@ -1070,11 +1070,22 @@ function readDS(entry, read, T, state) {
   // trainer who owns a Pokémon of it – the lowest hit may be an opponent's party left in the heap after a battle (#89:
   // a German HeartGold took the beaten trainer's team for the player's and the run ended)
   const owned = gen === 4 ? hits.find((a) => ownedCopy(entry, read, T, a, size)) : null;
-  state.partyAddr = owned || hits[0];
+  // Gen 5: not a copy without a trainer (foreignParty5) – the first hit that has one
+  const picked = owned || (gen === 5 ? hits.find((a) => { const p = readPartyCore(read, a, size, gen, T); return p && !foreignParty5(gen, p); }) : hits[0]);
+  if (!picked) return null;
+  state.partyAddr = picked;
   const party = readPartyCore(read, state.partyAddr, size, gen, T);
   if (!party) return null;
   return scannedResult(entry, read, T, state, party, size);
 }
+
+/**
+ * Gen 5: a party whose Pokémon all have trainer ID 0 / secret ID 0 isn't the player's – the player's own Pokémon carry
+ * their trainer ID. A scripted opponent's don't: the catching demo's Purrloin of Boundless Black 2 (Lv. 2, met place 0),
+ * left in the heap, was taken for the team (that hack's pointer is unchecked, so the scan decides) and the tracker booked
+ * a catch that never happened, with the real team missing.
+ */
+const foreignParty5 = (gen, party) => gen === 5 && party.length > 0 && party.every((m) => m.key.endsWith('-0-0'));
 
 /** Gen 4: the party core at `addr` lies in a save image whose trainer owns a Pokémon of it. */
 function ownedCopy(entry, read, T, addr, size) {
