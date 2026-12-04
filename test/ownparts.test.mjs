@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { inspectOwn, randomizeOwn, ownLog } from '../server/lib/ownrando.mjs';
-import { cleanParts, rngFor, DEFAULT_PARTS, OWN_PARTS } from '../server/lib/ownparts.mjs';
+import { cleanParts, rngFor, DEFAULT_PARTS, OWN_PARTS, movesAt, abilitySlot } from '../server/lib/ownparts.mjs';
 
 const ROM = process.env.BOUNDLESS_B2_ROM || 'D:/Dev/souldew/library/boundless-black-2-v1.0.8.nds';
 const HEADER = { code: 'IMWE', title: 'POKEMON B2' };
@@ -57,6 +57,59 @@ test('Boundless Black 2: each part changes the game on its own, deterministic, n
     assert.ok(diff(fs.readFileSync(a), fs.readFileSync(c)) > 0);
     assert.match(ownLog('Lou', '42', res), /Wild Pokémon: \d+ encounter slots/);
     assert.match(ownLog('Lou', '42', res), /Starters: as in the game/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a trainer Pokémon of another species knows that species’ moves and has an ability it has', () => {
+  // a learnset: Tackle 1, Leer 4, Vine Whip 7, Growth 10, Razor Leaf 13
+  const ls = new Uint8Array([33, 0, 1, 0, 43, 0, 4, 0, 22, 0, 7, 0, 74, 0, 10, 0, 75, 0, 13, 0, 0xff, 0xff, 0xff, 0xff]);
+  assert.deepEqual(movesAt(ls, 9), [33, 43, 22, 0], 'what it knows at level 9, the rest empty');
+  assert.deepEqual(movesAt(ls, 50), [43, 22, 74, 75], 'the last four');
+  assert.deepEqual(movesAt(null, 5), [0, 0, 0, 0]);
+  const pers = new Uint8Array(76);
+  pers[0x18] = 65; pers[0x19] = 65; pers[0x1a] = 126; // one ability twice, and a hidden one
+  assert.equal(abilitySlot(pers, 0), 0, 'the game’s pick stays');
+  assert.equal(abilitySlot(pers, 1), 1);
+  assert.equal(abilitySlot(pers, 2), 1, 'no second ability: the first');
+  assert.equal(abilitySlot(pers, 3), 3);
+  pers[0x1a] = 0;
+  assert.equal(abilitySlot(pers, 3), 1, 'no hidden ability: the first');
+});
+
+test('Boundless Black 2: the trainers’ moves and abilities follow the new species', { skip: !fs.existsSync(ROM) }, async () => {
+  const { listNdsFiles, parseNarc, ndsFile } = await import('../shared/nds.mjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ownparts-'));
+  try {
+    const out = path.join(dir, 't.nds');
+    const res = randomizeOwn(ROM, out, '99', { parts: { trainers: true } });
+    assert.ok(res.trainerTeams.moves > 100);
+    const buf = fs.readFileSync(out);
+    const rom = new Uint8Array(buf.buffer, buf.byteOffset, buf.length);
+    const files = listNdsFiles(rom);
+    const g = (p) => parseNarc(ndsFile(rom, p, files));
+    const [td, tp, pers, ls] = [g('a/0/9/1'), g('a/0/9/2'), g('a/0/1/6'), g('a/0/1/8')];
+    let checked = 0;
+    for (let i = 0; i < td.length && checked < 400; i++) {
+      const d = td[i];
+      const size = 8 + (d[0] & 2 ? 2 : 0) + (d[0] & 1 ? 8 : 0);
+      if (d.length !== 20 || !d[3] || tp[i].length !== d[3] * size) continue;
+      for (let k = 0; k < d[3]; k++) {
+        const o = k * size;
+        const p = tp[i];
+        const sp = p[o + 4] | (p[o + 5] << 8);
+        const slot = p[o + 1] >> 4;
+        if (slot) assert.ok(pers[sp][0x17 + slot] > 0, `trainer ${i}: an ability the species has`);
+        assert.equal(p[o + 1] & 15, 0, 'gender to the game');
+        if (d[0] & 1) {
+          const want = movesAt(ls[sp], p[o + 2] | (p[o + 3] << 8));
+          assert.deepEqual([0, 1, 2, 3].map((m) => p[o + size - 8 + m * 2] | (p[o + size - 7 + m * 2] << 8)), want, `trainer ${i}: its own moves`);
+        }
+        checked++;
+      }
+    }
+    assert.ok(checked >= 400);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

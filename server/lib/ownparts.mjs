@@ -116,24 +116,73 @@ function* trainerMons(rom, files) {
     const n = d[3];
     const size = 8 + (d[0] & 2 ? 2 : 0) + (d[0] & 1 ? 8 : 0);
     if (!n || n > 6 || p.length !== n * size) continue;
-    for (let k = 0; k < n; k++) yield [p, k * size, i];
+    for (let k = 0; k < n; k++) yield [p, k * size, i, d[0], size];
   }
 }
 
-/** The trainers' teams: every Pokémon of every trainer is another one (its level, moves, item and ability slot stay). */
+/**
+ * What a species of the hack knows at a level, as the game itself picks it for a trainer's Pokémon: the last four moves
+ * of its level-up list up to that level (a/0/1/8, one list per species: { u16 move, u16 level } until 0xFFFF).
+ */
+export function movesAt(learnset, level) {
+  const known = [];
+  if (learnset) {
+    for (let o = 0; o + 4 <= learnset.length; o += 4) {
+      const mv = u16(learnset, o);
+      const lv = u16(learnset, o + 2);
+      if (mv === 0xffff || lv === 0xffff) break;
+      if (lv <= level && mv && !known.includes(mv)) known.push(mv);
+    }
+  }
+  const four = known.slice(-4);
+  while (four.length < 4) four.push(0);
+  return four;
+}
+
+/**
+ * The ability slot of a trainer's Pokémon (the high nibble of its second byte: 0 = the game's pick, 1 / 2 = the
+ * species' first / second ability, 3 = its hidden one) for another species: the slot stays when the new species has an
+ * ability there, else the nearest it has. `personal`: the species' data (a/0/1/6: abilities at 0x18, 0x19, 0x1A).
+ */
+export function abilitySlot(personal, slot) {
+  if (!slot || !personal) return 0;
+  const [a1, a2, hidden] = [personal[0x18], personal[0x19], personal[0x1a]];
+  if (slot === 3 && hidden) return 3;
+  if (slot === 2 && a2 && a2 !== a1) return 2;
+  return a1 ? 1 : 0;
+}
+
+/**
+ * The trainers' teams: every Pokémon of every trainer is another one. Its level and held item stay; what depends
+ * on the species is written new: the moves a trainer sets by hand are the new species' own (what the game would give it
+ * at that level), the ability slot is one the new species has, and the gender is left to the game (a species may have
+ * only one).
+ */
 export function randomizeTrainers(rom, choices, seed, max) {
   const next = rngFor('trainers', seed);
+  const files = listNdsFiles(rom);
+  const personal = narcOf(rom, 'a/0/1/6', files);
+  const learnsets = narcOf(rom, 'a/0/1/8', files);
   const seen = new Set();
   let mons = 0;
-  for (const [p, o, i] of trainerMons(rom, listNdsFiles(rom))) {
+  let moves = 0;
+  for (const [p, o, i, flags, size] of trainerMons(rom, files)) {
     const sp = u16(p, o + 4) & 0x7ff;
     if (!sp || sp > max) continue;
-    put16(p, o + 4, choices[Math.floor(next() * choices.length)].id);
+    const id = choices[Math.floor(next() * choices.length)].id;
+    put16(p, o + 4, id);
     put16(p, o + 6, 0); // (form 0)
+    p[o + 1] = abilitySlot(personal?.[id], p[o + 1] >> 4) << 4; // (the low nibble – gender – to the game)
+    if (flags & 1) {
+      const mv = movesAt(learnsets?.[id], u16(p, o + 2));
+      const at = o + size - 8; // (the moves close the Pokémon's data)
+      mv.forEach((m, k) => put16(p, at + k * 2, m));
+      moves++;
+    }
     mons++;
     seen.add(i);
   }
-  return { trainers: seen.size, mons };
+  return { trainers: seen.size, mons, moves };
 }
 
 export function countTrainers(rom, max) {

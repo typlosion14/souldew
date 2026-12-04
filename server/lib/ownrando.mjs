@@ -251,7 +251,7 @@ export function ownLog(name, seed, res) {
       : 'The choice’s text, the Poké Balls’ pictures and the cries stay the original ones.', '');
   }
   if (res.wild) lines.push(`Wild Pokémon: ${res.wild.slots} encounter slots (levels, rates and places stay).`);
-  if (res.trainerTeams) lines.push(`Trainers: ${res.trainerTeams.mons} Pokémon of ${res.trainerTeams.trainers} trainers (levels stay).`);
+  if (res.trainerTeams) lines.push(`Trainers: ${res.trainerTeams.mons} Pokémon of ${res.trainerTeams.trainers} trainers (levels stay; ${res.trainerTeams.moves} with the new species’ own moves, abilities by species).`);
   if (res.statics) lines.push(`Static encounters: ${res.statics.battles} battles, ${res.statics.pokemon} different Pokémon.`);
   if (res.trades) lines.push(`In-game trades: ${res.trades.trades}.`);
   lines.push('');
