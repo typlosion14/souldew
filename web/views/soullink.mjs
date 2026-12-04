@@ -330,6 +330,13 @@ function RestartRun({ from, mode }) {
   return html`<${NewRun} gameId=${old.game?.id || ''} hackId=${old.game?.hackId} from=${old} mode=${runMode(old)} />`;
 }
 
+/** The parts of a game's own randomizer (server/lib/ownparts.mjs) – the wizard lets each one be ticked. */
+const OWN_PARTS = [
+  ['starters', 'Starters'], ['wild', 'Wild Pokémon'], ['trainers', 'Trainers'], ['statics', 'Static encounters (legendaries …)'],
+  ['gifts', 'Gifts (eggs, Pokémon you are given)'], ['trades', 'In-game trades (the Pokémon you get)'],
+];
+const ALL_OWN_PARTS = Object.fromEntries(OWN_PARTS.map(([id]) => [id, true]));
+
 /** Why an option can't be had for this game (lockedOptions) – shown under it, greyed out. */
 const lockedText = (why) => (why === 'starters' ? t('new.lockStarters', 'Not in this ROM hack: it has its own intro, so its starters stay as they are.')
   : why === 'tutors' ? t('new.lockTutors', 'Not in this ROM hack: its move tutors aren’t where the randomizer writes them, so they stay as they are.')
@@ -613,6 +620,7 @@ function NewRun({ gameId, hackId, patchPick, romPick, friendPick, from, mode: se
     : (picked && patchesFor(rom).some((p) => p.id === picked.id) ? picked.id : preferredPatch(rom)?.id || null)));
   const [inspect, setInspect] = useState(null);
   const [recheck, setRecheck] = useState(0); // "Check again" (a check that ran out of time or memory – #78)
+  const [ownParts, setOwnParts] = useState(() => (from?.randomizer?.ownParts ? { ...ALL_OWN_PARTS, ...from.randomizer.ownParts } : ALL_OWN_PARTS)); // (a game's own randomizer: what it randomizes)
   const [randomize, setRandomize] = useState(from ? from.randomizer?.enabled !== false : true);
   const oldValues = from?.randomizer?.values && Object.keys(from.randomizer.values).length ? from.randomizer.values : null;
   // (the old run's generation: options of other generations – Gen 7's totems – don't decide which preset it was)
@@ -774,6 +782,7 @@ function NewRun({ gameId, hackId, patchPick, romPick, friendPick, from, mode: se
         romId: rom.id, patchId, values: buildValues(valuesForGame(values, inspect?.info), gen), randomize: randomize && canRandomize, mode, progressId: pid,
         seeds: Object.fromEntries(slots.map((s) => [s, seeds[seedSlots.includes(s) ? s : 'p1']])), sharedSeed: !solo && seedMode === 'shared',
         players, buildFor: solo || buildFor === 'all' ? slots : ['p1'],
+        ...(own ? { ownParts } : {}),
         gameId: game?.variantOf || game?.id || null, gameTitle: hack?.name || customHack || (game ? gameTitle(game) : rom.title), hackId: hack?.id || null,
         hackName: !hack && customHack ? customHack : undefined,
         name: numberedName(defaultRunName(players, mode), status?.runs),
@@ -901,7 +910,14 @@ function NewRun({ gameId, hackId, patchPick, romPick, friendPick, from, mode: se
         ${ctr && html`<p class="small muted">${ctrGb ? t('new.ctrNote', 'Nintendo 3DS: the randomizer rebuilds the whole game for each world – about {gb} GB and a few minutes per game.', { gb: ctrGb })
           : t('new.ctrNoteNoSize', 'Nintendo 3DS: the randomizer rebuilds the whole game for each world – a few GB and a few minutes per game.')}
           ${' '}${t('new.ctrUpdate', 'Playing in Azahar itself? Remove the game’s update there for this run – an installed update replaces parts of the randomized game.')}</p>`}
-        ${own ? html`<p class="small muted">${t('new.ownStartersInfo', 'Only the starters are randomized in this game: each player gets three Pokémon picked from all the Pokémon the hack has – Gen 1 to 9. The rest of the game stays as it is.')}</p>` : html`<div class="preset-list" role="radiogroup">
+        ${own ? html`<div class="stack"><p class="small muted">${t('new.ownStartersInfo', 'Choose what is randomized in this game – each player gets their own picks from all the Pokémon the hack has (Gen 1 to 9). What you leave unticked stays as it is.')}</p>
+          ${OWN_PARTS.map(([id, fallback]) => {
+            const found = inspect?.info?.parts?.[id];
+            const missing = found === 0;
+            return html`<label class="check" style=${missing ? 'opacity:.45' : ''}><input type="checkbox" checked=${!!ownParts[id] && !missing} disabled=${missing}
+              onChange=${(e) => setOwnParts({ ...ownParts, [id]: e.target.checked })} /><span>${t(`new.ownPart.${id}`, fallback)}${missing ? html` <span class="faint small">· ${t('new.ownPart.none', 'not found in this game')}</span>` : ''}</span></label>`;
+          })}
+          ${!OWN_PARTS.some(([id]) => ownParts[id] && inspect?.info?.parts?.[id] !== 0) && html`<p class="small warning">${t('new.ownPart.nopart', 'Nothing is ticked – the game stays as it is.')}</p>`}</div>` : html`<div class="preset-list" role="radiogroup">
           ${rnd.presets.map((p) => html`<button class=${`preset ${presetId === p.id ? 'on' : ''}`} role="radio" aria-checked=${presetId === p.id} onClick=${() => pickPreset(p, false)}>
             <span class="radio"></span><span><b>${p.name}</b>${p.id === 'soullink' ? html` <span class="faint small">${t('new.recommended', 'recommended')}</span>` : ''}</span><span class="desc">${p.description}</span></button>`)}
           <${MyPresets} presets=${myPresets} setPresets=${setMyPresets} presetId=${presetId} basedOn=${basedOn} values=${values} groups=${rnd.groups} gen=${gen}

@@ -24,6 +24,7 @@ import { fileURLToPath } from 'node:url';
 import { listNdsFiles, parseNarc, ndsFile } from '../../shared/nds.mjs';
 import { gen5Species } from '../../shared/live/romspecies.mjs';
 import { decodeMessages, patchMessages } from './gen5edit.mjs';
+import { cleanParts, randomizeWild, randomizeTrainers, randomizeStatics, randomizeTrades, findStatics, countWild, countTrainers, countTrades } from './ownparts.mjs';
 
 export const OWN_STARTERS = 'starters';
 
@@ -86,6 +87,13 @@ export function starterChoices(rom, t = tables()) {
     }
   }
   return out;
+}
+
+/** The highest species number of the hack's own table (the Pokémon the data can hold). */
+function speciesMax(rom, t = tables()) {
+  const sp = gen5Species(rom, t);
+  if (!sp?.map) throw new Error('the hack’s species table couldn’t be read');
+  return sp.map.length - 1;
 }
 
 /** mulberry32 over a hash of the seed – the same seed always picks the same Pokémon. */
@@ -182,7 +190,10 @@ export function inspectOwn(path, header) {
     if (!kind) return null;
     const { rom, scripts } = open(path);
     findStarterOffsets(scripts);
-    return { own: kind, generation: 5, pokemonCount: starterChoices(rom).length };
+    const max = speciesMax(rom);
+    // (what each part of the randomizer finds in this game – a part that finds nothing is greyed out in the wizard)
+    const found = { starters: 3, wild: countWild(rom, max), trainers: countTrainers(rom, max), statics: findStatics(scripts, max).length, gifts: 0, trades: countTrades(rom) };
+    return { own: kind, generation: 5, pokemonCount: starterChoices(rom).length, parts: found };
   } catch {
     return null;
   }
@@ -192,35 +203,57 @@ export function inspectOwn(path, header) {
  * Writes `outPath`: the game at `inPath` with the three starters picked from `seed`. → { starters: [{ id, dex, name }],
  * choices } – the picks and how many Pokémon they were picked from. Throws when the script isn't the expected one.
  */
-export function randomizeOwn(inPath, outPath, seed, { kind = OWN_STARTERS } = {}) {
+export function randomizeOwn(inPath, outPath, seed, { kind = OWN_STARTERS, parts = { starters: true } } = {}) {
   if (kind !== OWN_STARTERS) throw new Error(`unknown randomizer ${kind}`);
+  const on = cleanParts(parts);
   const { buf, rom, scripts } = open(inPath);
-  const at = findStarterOffsets(scripts);
   const choices = starterChoices(rom);
-  const starters = pickStarters(choices, seed);
-  const file = scripts[at.file];
-  starters.forEach((s, k) => {
-    for (const o of at.offsets[k]) {
-      file[o] = s.id & 0xff;
-      file[o + 1] = s.id >> 8;
+  const max = speciesMax(rom);
+  const res = { choices: choices.length, parts: on, starters: [], text: 0 };
+  if (on.starters) {
+    const at = findStarterOffsets(scripts);
+    const starters = pickStarters(choices, seed);
+    const file = scripts[at.file];
+    starters.forEach((s, k) => {
+      for (const o of at.offsets[k]) {
+        file[o] = s.id & 0xff;
+        file[o + 1] = s.id >> 8;
+      }
+    });
+    res.starters = starters;
+    try {
+      res.text = writeStarterText(rom, starters);
+    } catch {
+      res.text = 0;
     }
-  });
-  let text = 0;
-  try {
-    text = writeStarterText(rom, starters);
-  } catch {
-    text = 0;
   }
+  if (on.wild) res.wild = randomizeWild(rom, choices, seed, max);
+  if (on.trainers) res.trainerTeams = randomizeTrainers(rom, choices, seed, max);
+  if (on.statics) res.statics = randomizeStatics(scripts, choices, seed, max);
+  if (on.trades) res.trades = randomizeTrades(rom, choices, seed, max);
+  // (gifts: the scripts of this game don't give their gifts through a command that can be told from the others yet)
   writeFileSync(outPath, buf);
-  return { starters, choices: choices.length, text };
+  return res;
 }
 
 /** The spoiler log of a run's game (written next to it like UPR's). */
 export function ownLog(name, seed, res) {
-  const lines = [`souldew randomizer – ${name} (seed ${seed})`, '', `Starters (picked from ${res.choices} Pokémon):`];
-  res.starters.forEach((s, k) => lines.push(`  Ball ${k + 1} (was ${['Snivy', 'Tepig', 'Oshawott'][k]}): ${s.name}`));
-  lines.push('', res.text
-    ? 'Only the starters are randomized in this game. The choice’s text names the new Pokémon; the Poké Balls’ pictures and the cries stay the original ones.'
-    : 'Only the starters are randomized in this game. The choice’s text, the Poké Balls’ pictures and the cries stay the original ones.', '');
+  const on = res.parts || { starters: true };
+  const lines = [`souldew randomizer – ${name} (seed ${seed})`, ''];
+  const yes = (p) => (on[p] ? 'randomized' : 'as in the game');
+  lines.push(`Starters: ${yes('starters')}`, `Wild Pokémon: ${yes('wild')}`, `Trainers: ${yes('trainers')}`, `Static encounters: ${yes('statics')}`,
+    `Gifts: ${on.gifts ? 'not found in this game – as in the game' : yes('gifts')}`, `In-game trades: ${yes('trades')}`, '');
+  if (res.starters?.length) {
+    lines.push(`Starters (picked from ${res.choices} Pokémon):`);
+    res.starters.forEach((s, k) => lines.push(`  Ball ${k + 1} (was ${['Snivy', 'Tepig', 'Oshawott'][k]}): ${s.name}`));
+    lines.push(res.text
+      ? 'The choice’s text names the new Pokémon; the Poké Balls’ pictures and the cries stay the original ones.'
+      : 'The choice’s text, the Poké Balls’ pictures and the cries stay the original ones.', '');
+  }
+  if (res.wild) lines.push(`Wild Pokémon: ${res.wild.slots} encounter slots (levels, rates and places stay).`);
+  if (res.trainerTeams) lines.push(`Trainers: ${res.trainerTeams.mons} Pokémon of ${res.trainerTeams.trainers} trainers (levels stay).`);
+  if (res.statics) lines.push(`Static encounters: ${res.statics.battles} battles, ${res.statics.pokemon} different Pokémon.`);
+  if (res.trades) lines.push(`In-game trades: ${res.trades.trades}.`);
+  lines.push('');
   return lines.join('\n');
 }

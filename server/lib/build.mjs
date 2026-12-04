@@ -7,6 +7,7 @@ import { RUNS_DIR } from './paths.mjs';
 import { preparePatchedRom, fileSha1 } from './roms.mjs';
 import { runBridge, randomizerError } from './toolchain.mjs';
 import { ownRandomizerOf, randomizeOwn, ownLog } from './ownrando.mjs';
+import { cleanParts } from './ownparts.mjs';
 import { checkCtrSpace, ctrProgress, ctrRandoError, hashFile, ncchSizeOf } from './ctrrando.mjs';
 import { toProperties } from '../../shared/randomizer-options.mjs';
 import { diffRoms } from '../../shared/nds.mjs';
@@ -463,7 +464,8 @@ async function buildInto(opts, onLog, onProgress, bridge) {
     randomizer: {
       enabled: opts.randomize !== false,
       // a game UPR ZX can't load but we randomize ourselves (server/lib/ownrando.mjs: Boundless Black 2's starters)
-      ...(opts.randomize !== false && !ctr && ownRandomizerOf(patched.header) ? { own: ownRandomizerOf(patched.header) } : {}),
+      ...(opts.randomize !== false && !ctr && ownRandomizerOf(patched.header)
+        ? { own: ownRandomizerOf(patched.header), ownParts: cleanParts(opts.ownParts || existing?.randomizer?.ownParts || { starters: true }) } : {}),
       tool: opts.randomize !== false && !ctr && ownRandomizerOf(patched.header) ? 'souldew own randomizer' : 'UPR ZX 4.6.1 + SoulLinkBridge',
       values: opts.values || {},
       seeds: seedsFor(slots, opts.seeds || existing?.randomizer?.seeds, !!opts.sharedSeed),
@@ -566,7 +568,7 @@ async function buildInto(opts, onLog, onProgress, bridge) {
       rmSync(romOut, { force: true });
       let res;
       try {
-        res = randomizeOwn(patched.path, romOut, seed, { kind: manifest.randomizer.own });
+        res = randomizeOwn(patched.path, romOut, seed, { kind: manifest.randomizer.own, parts: manifest.randomizer.ownParts || { starters: true } });
       } catch (e) {
         rmSync(romOut, { force: true });
         throw httpError(409, `This game can’t be randomized: ${e.message}`, 'ownRandoFailed', { error: e.message });
