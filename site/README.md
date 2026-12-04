@@ -27,6 +27,7 @@ Names on the page are neutral (Sam, Tim, Lena, Kim, Robin, Noor, Finn, Lou) – 
 | `assets/img/30/hero2/` | The two hero handhelds (`l|r-1400|720.webp`), rendered from the app's scene with the trailer's light rig; also used by the home band. |
 | `assets/img/30/unfold/{1400,760}/` | The 3D launch (DS, Golden Wheat) as 53 frames, transparent – the scrub uses 2…52. |
 | `assets/img/30/hh/` | The skin carousel: a picture of every skin (no stickers, `-1400/-760/-thumb`) and each sticker cut out (difference-matted), positioned in % in the HTML. |
+| `assets/img/discord/` | The pictures of souldew's Discord status (Rich Presence, `server/lib/discordactivity.mjs`): `souldew.png` (the logo, 512 px, from `build/icon.png`) and one round console badge each (`gb`, `gbc`, `gba`, `nds`, `3ds`, 256 px). The app links them by URL – keep the names. |
 | `assets/img/30/ui/` | Crops of souldew's real interface (friends, Shared World game view). |
 | `assets/img/30/looks/`, `themes/` | souldew+ public preview media: banners, nameplates, frames, the 16 colour themes. |
 | `assets/img/og-30.png`, `og-30-de.png` | Social previews of the 3.0 page (1200×630); the home keeps `og-image.png`. |

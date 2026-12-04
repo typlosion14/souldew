@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { SyncLink, BROKERS, PARTNER_TTL, videoBitrate } from '../web/lib/sync.mjs';
+import { SyncLink, BROKERS, PARTNER_TTL, videoBitrate, videoParams, nextFrameQuality, frameDelay } from '../web/lib/sync.mjs';
 import { RunDoc } from '../web/lib/doc.mjs';
 
 /**
@@ -919,6 +919,83 @@ test('partner screens all at once, one partner on the relay only: videos from th
   assert.ok(v3.every((v) => !v.stream), 'nothing but stills from p3');
   assert.ok(shots > 0);
   assert.equal(b.share.mode, 'stream', 'p2 keeps its video');
+});
+
+test('T93: a watcher on the relay only gets stills – the watcher with a direct link keeps its video (not stills for everyone)', async () => {
+  const net = fakeNet();
+  const tr = fakeTrystero();
+  const slots = ['p1', 'p2', 'p3'];
+  const a = mkLink(net, 'p1', mkDoc('p1'), { slots, trystero: tr.importer });
+  const b = mkLink(net, 'p2', mkDoc('p2'), { slots, trystero: tr.importer });
+  const c = mkLink(net, 'p3', mkDoc('p3'), { slots }); // no direct link possible
+  await Promise.all([a, b, c].map((l) => l.start()));
+  await until(() => [a, b, c].every(seesAll) && a.status.partners.p2?.p2p, 8000, 'presences, p1–p2 direct');
+  const stream = fakeStream('game-p2');
+  stream.track.contentHint = '';
+  let shots = 0;
+  // a game picture that changes (every still differs)
+  b.startScreenShare({ system: '3ds', isActive: () => true, getStream: () => stream, getSnapshot: async () => new Blob([jpeg(4000, ++shots)], { type: 'image/jpeg' }) });
+  const va = [];
+  const vc = [];
+  a.watchPartnerScreen((v) => va.push(v), 'p2');
+  c.watchPartnerScreen((v) => vc.push(v), 'p2');
+  await until(() => va.some((v) => v.mode === 'stream' && v.stream === stream) && vc.some((v) => v.mode === 'image' && v.blob), 6000, 'video for p1, stills for p3');
+  assert.deepEqual(b.share.modes, { p1: 'stream', p3: 'image' });
+  assert.equal(b.share.streamPeers.size, 1, 'the video goes to p1\'s peer only');
+  assert.equal(stream.track.enabled, true);
+  // stills come as often as the upload budget allows – several per 1.5-s step now, and p1 never switches to them
+  const n0 = vc.filter((v) => v.blob).length;
+  await sleep(2600);
+  const got = vc.filter((v) => v.blob).length - n0;
+  assert.ok(got >= 3, `stills for p3 more often than every 1.5 s (${got} in 2.6 s)`);
+  assert.ok(va.slice(-1)[0].mode === 'stream' && va.every((v) => !v.blob), 'p1 ignores the stills meant for p3');
+  assert.equal(stream.track.contentHint, 'motion', 'a 3DS picture keeps its frame rate');
+});
+
+test('T93: nobody watches the video for a while – its track is stopped (the game page stops drawing it); watching again starts a new one', async () => {
+  const net = fakeNet();
+  const tr = fakeTrystero();
+  const slots = ['p1', 'p2'];
+  const [a, b] = slots.map((s) => mkLink(net, s, mkDoc(s), { slots, trystero: tr.importer }));
+  await Promise.all([a, b].map((l) => l.start()));
+  await until(() => [a, b].every((l) => l.status.p2p === 'connected' && seesAll(l) && Object.values(l.status.partners).every((p) => p.p2p)), 8000, 'direct');
+  const made = [];
+  b.startScreenShare({ system: '3ds', isActive: () => true, getStream: () => (made.push(fakeStream(`s${made.length}`)), made.at(-1)), getSnapshot: async () => null });
+  const views = [];
+  const stop = a.watchPartnerScreen((v) => views.push(v), 'p2');
+  await until(() => views.some((v) => v.mode === 'stream' && v.stream === made[0]), 6000, 'video');
+  stop();
+  await until(() => b.share.mode === null && made[0].track.enabled === false, 6000, 'switched off first');
+  assert.equal(made[0].track.readyState, 'live', 'not stopped right away (a tile popped out and back in)');
+  b.share.idleSince = Date.now() - 7000; // (as if nobody had watched for 7 s)
+  await b._shareTick();
+  assert.equal(made[0].track.readyState, 'ended', 'stopped after a while');
+  assert.equal(b.share.stream, null);
+  assert.equal(b.share.streamPeers.size, 0);
+  const again = [];
+  a.watchPartnerScreen((v) => again.push(v), 'p2');
+  await until(() => again.some((v) => v.mode === 'stream' && v.stream === made[1]), 6000, 'a fresh video');
+});
+
+test('T93: video and still pictures per system – 3DS more bits, its frame rate kept, stills adapt size, quality and pace', () => {
+  assert.equal(videoBitrate(1, '3ds'), 600000);
+  assert.equal(videoBitrate(3, '3ds'), 450000);
+  assert.deepEqual(videoParams('3ds'), { fps: 30, hint: 'motion' });
+  assert.deepEqual(videoParams('gba'), { fps: 30, hint: 'detail' });
+  // quality first, then the width – both ways
+  let q = { maxW: 256, quality: 0.5 };
+  q = nextFrameQuality(q, 30000);
+  assert.deepEqual([q.maxW, q.quality], [256, 0.4]);
+  q = nextFrameQuality(nextFrameQuality(q, 30000), 30000);
+  assert.deepEqual([q.maxW, q.quality], [192, 0.5], 'too big at low quality: narrower');
+  for (let i = 0; i < 12; i++) q = nextFrameQuality(q, 5000);
+  assert.equal(q.maxW, 320, 'small pictures: up to 320 px');
+  assert.ok(nextFrameQuality({ maxW: 320, quality: 0.6 }, 5000).maxW === 320, 'never wider than 320');
+  // pace: the upload budget decides, within 0.5–2 s; a relay socket that piles up waits longer
+  assert.equal(frameDelay(4000), 500);
+  assert.ok(frameDelay(28 * 1024) >= 990 && frameDelay(28 * 1024) <= 1010);
+  assert.equal(frameDelay(200000), 2000);
+  assert.ok(frameDelay(4000, 200000) > 2000, 'backlog: later');
 });
 
 test('video bitrate per watcher: full for one or two, shared beyond, never below the floor', () => {

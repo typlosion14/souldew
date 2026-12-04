@@ -845,6 +845,37 @@ overlay's feed shows them; the ⚔, catches and tombstones are drawn in the game
   - All texts are in EN/DE/FR/ES/IT. Wording to avoid: the word "faint".
 - **Partner windows** (3.0): the existing partner video stays and becomes movable (separate task).
 
+### 10a. Challenge modes (3.1)
+
+The host switches them on in the wizard's "Challenge modes" step (after Rules, Lives moved there) or later on the
+board's Rules tab; everyone else sees the same list read-only. All of them live in the run document like the other
+rules, so the sync needs nothing new (shared/modes.mjs explains the model in its header):
+
+- **Rules:** `rules.roulette` (`rouletteRespin`: spin again after every badge), `rules.typeLottery` (`typeLotteryEach`: one type for all / each their own),
+  `rules.bossDeath`, `rules.tightCaps`, `rules.bomb` (`bombBlast`: run over / costs `bombLives` lives),
+  `rules.randomLink` (SoulLink only). Signed by the host like every rule (shared/hostrules.mjs).
+- **Draws are the host's:** the host's app draws with a seed of its own and writes `draw:roulette`, `draw:bomb`,
+  `draw:types` and `draw:link:<area>`, signed with the host key (`drawPayload`). The other apps only show them; a
+  draw that is due while the host is offline waits for the host. The same candidates and seed give the same pick on
+  every computer, so a draw can be checked.
+- **Deaths carry their marks:** recording a death stamps it with what it was at that moment – the roulette's pick
+  (`roulette`: the draw's seq), the bomb's carrier (`bomb`), a boss battle (`boss`), a pending random link
+  (`relink`). The verdicts (run over by roulette / boss / bomb, lives spent by the bomb) are derived from those marks,
+  so undoing a death undoes what it set off, and a change synced twice counts once.
+- **Random link** swaps the dead Pokémon's partner: after the host's draw the area's record holds the victim, the
+  victim's area the old partner. The log says who was hit.
+- **Shared moments:** the roulette spin and the type wheel open on every player's board at the same moment (timed by
+  the draw's `at`), "<partner> sees this too"; whoever was away gets "drawn while you were away" once.
+- **Older apps:** a run with any of these modes travels as run pack @6, which 3.0 refuses with "update to 3.1.0".
+  Mid-run the host can only switch a mode on once every player's app has said it knows the modes (`app:<slot>`).
+- **Stream:** six OBS widgets and the alerts follow the same document (docs/STREAMING.md, docs/STREAM_API.md).
+- **End to end** (`scripts/modes-e2e.mjs`): two souldew servers with scratch data folders, a SoulLink with Hardcore
+  Roulette, the Bomb and Random link, both games (Gen 3) in the fast player from one save state, each party filled to six
+  by an encrypted party write – live tracking links six pairs. Checked on both computers: the host's roulette and bomb
+  draws (signed, verified with the host key, a forged one refused), a faint (HP set to 0) answered by the host's Random
+  link draw, the bomb's carrier and the roulette's pick ending the run, the run-over notice and the board with the blame
+  account, "play on" in between. Never commit ROMs, states or the screenshots.
+
 ## 11. Licences and legal
 
 | Component | Licence | Use |

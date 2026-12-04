@@ -22,6 +22,7 @@ import { listNdsFiles, ndsFile, parseNarc, ndsArm9, blzDecompress } from '../nds
 import { byteTable } from './charmap.mjs';
 import { retailSingle } from '../typechart.mjs';
 import { nameKey } from './romspecies.mjs';
+import { baseCodeOf } from '../hackprofiles.mjs';
 
 const u32 = (b, o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
 
@@ -488,29 +489,37 @@ export function ndsOverlays(rom) {
   return out;
 }
 
-function dsPersonal(rom, gen, files, code, sp = null) {
+function dsPersonal(rom, gen, files, code, more = 0) {
   const path = gen === 5 ? 'a/0/1/6' : /^IP[KG]$/.test(code) ? 'a/0/0/2' : (files.find((f) => /^poketool\/personal(_\w+)?\/pl_personal\.narc$/.test(f.path)) || files.find((f) => /^poketool\/personal(_\w+)?\/personal\.narc$/.test(f.path)))?.path;
   const narc = path ? ndsFile(rom, path, files) : null;
   if (!narc) return null;
   const parts = parseNarc(narc);
-  // a Gen 5 hack with later generations (romspecies.mjs dsSpecies): its entries are numbered like its species table –
-  // read them all, filed under the National Dex number the table gives
-  const own = gen === 5 && sp?.map ? Math.min(sp.map.length - 1, parts.length - 1) : 0;
-  const count = gen === 5 ? Math.max(649, own) : 493;
+  // (`more`: a Gen 5 hack with species of its own past 649 – romspecies.mjs gen5Species `count` – keeps their entries
+  // right after them, its forms after those)
+  const count = gen === 5 ? Math.max(649, Math.min(more, parts.length - 1)) : 493;
   if (parts.length < count) return null;
   const out = [];
   const rates = [];
-  const forms = gen === 5 ? personalForms(parts, count) : [];
-  const nat = (i) => (i <= 649 || !sp?.map ? i : sp.map[i] || 0);
-  const outForms = [];
   for (let i = 1; i <= count; i++) {
-    const id = nat(i);
-    if (!id || (out[id] && i > 649)) continue;
-    out[id] = parts[i]?.length > 8 ? [parts[i][6], parts[i][7]] : null;
-    rates[id] = out[id] ? parts[i][8] : 0; // (PKHeX PersonalInfo4/5: CatchRate at 0x08)
-    if (forms[i]) outForms[id] = forms[i];
+    out[i] = parts[i]?.length > 8 ? [parts[i][6], parts[i][7]] : null;
+    rates[i] = out[i] ? parts[i][8] : 0; // (PKHeX PersonalInfo4/5: CatchRate at 0x08)
   }
-  return { path, types: out, rates, forms: gen === 5 ? (sp?.map ? outForms : forms) : [] };
+  return { path, types: out, rates, forms: gen === 5 ? personalForms(parts, count) : [] };
+}
+
+/** dsPersonal()'s lists re-keyed by `national(i)` (a hack's own species numbers → the National Dex's; 0: left out). */
+function byNational(p, national) {
+  const types = [];
+  const rates = [];
+  const forms = [];
+  for (let i = 1; i < p.types.length; i++) {
+    const id = national(i);
+    if (!id || types[id]) continue;
+    types[id] = p.types[i];
+    rates[id] = p.rates[i];
+    if (p.forms[i]) forms[id] = p.forms[i];
+  }
+  return { ...p, types, rates, forms };
 }
 
 /**
@@ -713,12 +722,16 @@ function gbTypes(rom) {
 }
 
 function dsTypes(rom, opts = {}) {
-  const code = String.fromCharCode(...rom.subarray(0x0c, 0x10)).slice(0, 3);
+  const code = baseCodeOf(String.fromCharCode(...rom.subarray(0x0c, 0x10))).slice(0, 3);
   if (!/^[A-Z0-9]{3}$/.test(code)) return null;
-  const gen = /^(IR[ABDE]|IMW)$/.test(code) ? 5 : 4;
+  const gen = /^IR[ABDE]$/.test(code) ? 5 : 4;
   const files = listNdsFiles(rom);
-  const p = dsPersonal(rom, gen, files, code, opts.speciesMap?.engine === 'ds' ? opts.speciesMap : null);
-  if (!p) return null;
+  // a Gen 5 hack with Pokémon past 649 (romspecies.mjs gen5Species: `map` by their names): their entries by the
+  // National Dex numbers the map gives – the others keep theirs
+  const sp = gen === 5 && opts.speciesMap?.gen === 5 && opts.speciesMap.map ? opts.speciesMap : null;
+  const p0 = dsPersonal(rom, gen, files, code, sp ? sp.count : 0);
+  if (!p0) return null;
+  const p = sp ? byNational(p0, (i) => (i <= 649 ? i : sp.map[i] || (sp.unknown?.[i] ? (opts.fakemon || 20000) + i : 0))) : p0;
   const names = gen === 5 ? TYPES5 : TYPES34;
   // Fairy: a Gen 4 '???' that a Pokémon really has (no retail Pokémon of #1–493 is '???'), Gen 5's type 17
   const fairyId = gen === 5 ? 17 : 9;

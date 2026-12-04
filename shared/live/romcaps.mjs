@@ -16,6 +16,7 @@
 import { listNdsFiles, ndsFile, parseNarc } from '../nds.mjs';
 import { byteTable } from './charmap.mjs';
 import { gen4Messages, gen5Messages } from './romloc.mjs';
+import { baseCodeOf, hackProfile } from '../hackprofiles.mjs';
 
 const u16 = (b, o) => b[o] | (b[o + 1] << 8);
 const u32 = (b, o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
@@ -74,8 +75,13 @@ export function capsFrom(bosses, { expect = 8, sure = false } = {}) {
   const last = ordered.at(-1).ace;
   const elite = first(bosses.filter((b) => b.kind === 'elite'));
   const champs = first(bosses.filter((b) => b.kind === 'champion')).sort((a, b) => a.ace - b.ace);
+  // the champion after the last badge: the weakest one above the last leader with an Elite Four member between them
+  // (where the game has an Elite Four that strong) – one weaker than the whole Elite Four is someone else, and a second
+  // league after it (Light Platinum's post-game: other names, Elite Four up to 81, a champion at 85) isn't the one the
+  // badges lead to
+  const above = elite.filter((e) => e.ace >= last);
+  const champ = champs.find((c) => c.ace >= last && (!above.length || above.some((e) => e.ace <= c.ace)));
   const top4 = elite.length ? Math.max(...elite.map((e) => e.ace)) : 0;
-  const champ = champs.find((c) => c.ace >= top4 && c.ace >= last);
   const final = champ ? { name: 'Champion', cap: champ.ace } : top4 >= last ? { name: 'Elite Four', cap: top4 } : null;
   // (the leaders' names only where the game says who gives which badge – ordered by ace alone, two leaders with the
   // same ace or a hack's late easy gym would get the wrong name: "Gym n" then)
@@ -146,12 +152,18 @@ export function partySizes(list) {
   const sorted = list.filter((t) => t.n).sort((a, b) => a.ptr - b.ptr);
   for (let i = 0; i + 1 < sorted.length; i++) {
     const t = sorted[i];
-    const d = sorted[i + 1].ptr - t.ptr;
-    if (d <= 0 || d % t.n) continue;
-    const s = d / t.n;
-    if (s < 6 || s > 64) continue;
-    const k = `${t.flags}:${s}`;
-    votes.set(k, (votes.get(k) || 0) + 1);
+    const step = sorted[i + 1].ptr - t.ptr;
+    // the step as it is, and less 4 bytes: UPR ZX writes the parties it changed (extra boss Pokémon, other movesets)
+    // anew, each followed by 4 bytes – a randomized FireRed's 16-byte parties then read as 18 (2 members), 20 (1) or 17
+    // (4), its leaders' levels as garbage and the caps as none (measured: "f1 n2 pad4" 219 times, "pad0" 9). The true
+    // size gets the votes of every party count; the padded readings scatter.
+    for (const d of [step, step - 4]) {
+      if (d <= 0 || d % t.n) continue;
+      const s = d / t.n;
+      if (s < 6 || s > 64) continue;
+      const k = `${t.flags}:${s}`;
+      votes.set(k, (votes.get(k) || 0) + 1);
+    }
   }
   const size = {};
   for (const [k, n] of votes) {
@@ -303,6 +315,27 @@ export function badgeRun(battles, isTrainer = () => true) {
   return null;
 }
 
+/** The badge flags of the retail GBA games by the header's game code (pret: FLAG_BADGE01_GET). */
+const BADGE_FLAGS3 = { AXV: 0x807, AXP: 0x807, BPE: 0x867, BPR: 0x820, BPG: 0x820 };
+
+/** badgeRun at the flags from `from` on: each of the eight set by exactly one trainer `isTrainer` accepts, no trainer twice. */
+export function badgeRunAt(battles, from, isTrainer) {
+  const idsOf = new Map();
+  for (const [id, sets] of battles) {
+    if (!isTrainer(id)) continue;
+    for (const st of sets) for (const f of st.own || st) if (f >= from && f < from + 8) idsOf.set(f, (idsOf.get(f) || new Set()).add(id));
+  }
+  const of = new Map();
+  for (let k = 0; k < 8; k++) {
+    const ids = idsOf.get(from + k);
+    if (ids?.size !== 1) return null;
+    const [id] = ids;
+    if (of.has(id)) return null;
+    of.set(id, k);
+  }
+  return { from, of };
+}
+
 /** Level caps of a GBA game (see the top). `opts` = { gen3Charset }. → { caps, leaders, final, badgeFlags, source } | { why } */
 export function gen3Caps(rom, opts = {}) {
   const table = opts.gen3Charset?.table || opts.gen3Charset || {};
@@ -329,7 +362,21 @@ export function gen3Caps(rom, opts = {}) {
   const byId = new Map(tr.list.map((t) => [t.id, t]));
   // the leaders by the badge flags their battles set (by trainer number); the Elite Four and the champion by class name –
   // only when the leaders' class still reads as such (randomized class names: nothing after the last badge)
-  const run = badgeRun(battles, (id) => byId.get(id)?.n > 0);
+  let run = badgeRun(battles, (id) => byId.get(id)?.n > 0);
+  // A binary hack that kept its base game's badge flags but fights its own leaders with other trainer numbers, the base
+  // game's still in the ROM (Light Platinum: Ruby's flags 0x807–0x80E, each set by a hack leader, Ruby's nameless
+  // leader entry and at times a rival) – while another run of eight flags further on (its post-game's) passed for the
+  // badges: caps of 64–78 from the first gym on. When the run found isn't the base game's own flags, those flags win if
+  // each is set by exactly one named trainer whose class is a leader's.
+  const base = BADGE_FLAGS3[String.fromCharCode(...rom.subarray(0xac, 0xaf))];
+  if (cls && base !== undefined && run?.from !== base) {
+    const leader = (id) => {
+      const t = byId.get(id);
+      return t?.n > 0 && !!t.name && bossKind(cls.names[t.cls]) === 'leader';
+    };
+    const at = badgeRunAt(battles, base, leader);
+    if (at) run = at;
+  }
   if (run) {
     const leaders = [...run.of].map(([id, badge]) => {
       const t = byId.get(id);
@@ -371,7 +418,10 @@ const DPPT_BOSSES = new Map([[62, 'leader'], [64, 'leader'], ...[74, 75, 76, 77,
  * the game's text. HeartGold/SoulSilver have a curated list and aren't read here.
  */
 export function dsCaps(rom, opts = {}) {
-  const code = String.fromCharCode(...rom.subarray(0x0c, 0x10)).slice(0, 3);
+  // a hack with caps of its own (shared/hackprofiles.mjs: Boundless Black 2's are built into the game)
+  const own = hackProfile({ system: 'nds', code: String.fromCharCode(...rom.subarray(0x0c, 0x10)) })?.caps;
+  if (own) return { caps: [...own.caps], leaders: [...own.leaders], final: { ...own.final }, badgeFlags: null, source: { hack: 'profile' } };
+  const code = baseCodeOf(String.fromCharCode(...rom.subarray(0x0c, 0x10))).slice(0, 3);
   if (!/^[A-Z0-9]{3}$/.test(code)) return { why: 'not a DS game' };
   const files = listNdsFiles(rom);
   const has = (p) => files.some((f) => f.path === p);
@@ -379,7 +429,7 @@ export function dsCaps(rom, opts = {}) {
   let trp;
   let texts;
   let gen;
-  if (/^(IR[ABDE]|IMW)$/.test(code)) {
+  if (/^IR[ABDE]$/.test(code)) {
     gen = 5;
     const b2 = /^IR[DE]$/.test(code);
     trd = ndsFile(rom, b2 ? 'a/0/9/1' : 'a/0/9/2', files);

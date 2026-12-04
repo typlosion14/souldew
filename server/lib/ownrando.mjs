@@ -2,7 +2,7 @@
 // knows by their header: Boundless Black 2's game code IMWE is none of them, so nothing can be randomized there).
 //
 // Boundless Black 2: the starters – three Pokémon picked from all the Pokémon the hack has (Gen 1–9, in the hack's own
-// numbering past #649: shared/live/romspecies.mjs dsSpecies). Black 2's new game gives them from one script (a/0/5/6,
+// numbering past #649: shared/live/romspecies.mjs gen5Species). Black 2's new game gives them from one script (a/0/5/6,
 // file 854 in the retail game): each of the three choices sets the species three times in a row
 //   EF 01 | 57 00 01 | EF 01 | 57 00 02 | EF 01      (Snivy 495 = 0x01EF; the bytes between are script commands)
 // where UPR writes its starters (StarterOffsets1–3). The hack moved them 12 bytes on, so they're found by that pattern
@@ -22,7 +22,7 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { listNdsFiles, parseNarc, ndsFile } from '../../shared/nds.mjs';
-import { dsSpecies } from '../../shared/live/romspecies.mjs';
+import { gen5Species } from '../../shared/live/romspecies.mjs';
 import { decodeMessages, patchMessages } from './gen5edit.mjs';
 
 export const OWN_STARTERS = 'starters';
@@ -74,7 +74,7 @@ export function findStarterOffsets(scripts) {
 
 /** The Pokémon the starters are picked from: each one once, as the hack's own species number → its National Dex number. */
 export function starterChoices(rom, t = tables()) {
-  const sp = dsSpecies(rom, t);
+  const sp = gen5Species(rom, t);
   if (!sp?.map) throw new Error('the hack’s species table couldn’t be read');
   const seen = new Set();
   const out = [];

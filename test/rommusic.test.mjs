@@ -385,7 +385,8 @@ test('the ROM voice: silent along at 1×, the track itself in fast-forward – i
   const A = pcmTrack(3, 11, { start: Math.round(0.5 * SR), end: Math.round(2.5 * SR) });
   const B = pcmTrack(4, 12);
   const ev = [];
-  const m = new TurboMixer(SR, { onEvent: (e) => ev.push(e) });
+  // (romLevel 1: the track as the file has it – the level a game plays it at is measured, see the LevelMatch tests)
+  const m = new TurboMixer(SR, { onEvent: (e) => ev.push(e), romLevel: 1 });
   m.command({ type: 'mode', mode: 'music' });
   m.command({ type: 'rom-track', id: 'A', kind: 'pcm', ...A, l: A.l.slice(), r: A.r.slice() });
   const noise = rng(99);
@@ -437,7 +438,7 @@ test('the ROM voice: silent along at 1×, the track itself in fast-forward – i
 test('after fast-forward the voice lines up with the game\'s sound to the sample, then hands back without a seam', () => {
   const A = pcmTrack(6, 21);
   const ev = [];
-  const m = new TurboMixer(SR, { onEvent: (e) => ev.push(e) });
+  const m = new TurboMixer(SR, { onEvent: (e) => ev.push(e), romLevel: 1 }); // (the game plays the track as the file has it)
   m.command({ type: 'mode', mode: 'music' });
   m.command({ type: 'rom-track', id: 'A', kind: 'pcm', ...A, l: A.l.slice(), r: A.r.slice() });
   const noise = rng(5);
@@ -464,6 +465,46 @@ test('after fast-forward the voice lines up with the game\'s sound to the sample
   // (within the crossfade the two fades' gains add up to 1 within a block's step – a hair, not a seam)
   for (let i = start; i < out.length; i++) assert.ok(Math.abs(out[i] - A.l[G + i]) <= Math.max(3, Math.abs(A.l[G + i]) * 0.01), `sample ${i}: ${out[i]} vs ${A.l[G + i]}`);
   assert.equal(m.playing().src, 'game');
+});
+
+test('the ROM track in fast-forward is as loud as the game plays it at 1× (#24): measured per track, sound effects left out', () => {
+  // the game mixes its stream 10.5 dB under the file (Ultra Moon's title: 12.5 dB, Pokémon Y 5.8 dB), with loud sound
+  // effects over it a quarter of the time – fast-forward must come out at the music's level, not the file's (+10.5 LU)
+  const A = pcmTrack(14, 31, { start: Math.round(1 * SR), end: Math.round(13 * SR) });
+  const K = 10 ** (-10.5 / 20);
+  const ev = [];
+  const m = new TurboMixer(SR, { onEvent: (e) => ev.push(e) });
+  m.command({ type: 'mode', mode: 'music' });
+  m.command({ type: 'rom-track', id: 'A', kind: 'pcm', ...A, l: A.l.slice(), r: A.r.slice() });
+  const noise = rng(17);
+  const at = (i) => (i >= A.loop.end ? A.loop.start + ((i - A.loop.start) % (A.loop.end - A.loop.start)) : i);
+  const sfx = (i) => (Math.floor(i / (0.7 * SR)) % 4 === 1 ? (noise() - 0.5) * 0.6 : 0); // (a 0.7 s burst every 2.8 s)
+  const game = (i) => {
+    const k = at(i);
+    const e = sfx(i);
+    return [(A.l[k] / 32768) * K + e, (A.r[k] / 32768) * K + e];
+  };
+  // 1×: the page says where the game is now and then (± a few hundred samples, as the reads place it)
+  const before = m.rom.levelOf('A');
+  assert.ok(Math.abs(20 * Math.log10(before) + 6) < 0.1, `before any measurement: about −6 dB (${before})`);
+  let t = 0;
+  for (let s = 0; s < 9; s++) {
+    m.command({ type: 'rom-sync', id: 'A', pos: at(t) + ((s * 37) % 300) - 150, slow: true });
+    run(m, Math.round(SR / N), game, t);
+    t += Math.round(SR / N) * N;
+  }
+  const lv = m.rom.levelOf('A');
+  assert.ok(Math.abs(20 * Math.log10(lv / K)) < 1, `measured ${(20 * Math.log10(lv)).toFixed(2)} dB, the game plays it at −10.5 dB`);
+  assert.ok(ev.some((e) => e.type === 'music-level' && e.src === 'rom' && e.measured), 'told (diagnostics)');
+  assert.equal(m.state().musicLevel.src, 'rom');
+  // fast-forward: the track at the game's level
+  m.command({ type: 'speed', ratio: 4 });
+  const out = run(m, Math.round((3 * SR) / N), () => [0, 0], t).slice(Math.round(0.3 * SR));
+  const rms = (a) => Math.sqrt(a.reduce((x, v) => x + v * v, 0) / a.length);
+  const want = [];
+  for (let i = 0; i < out.length; i++) want.push(A.l[at(t + Math.round(0.3 * SR) + i)] * K);
+  const d = 20 * Math.log10(rms(out) / rms(want));
+  assert.ok(Math.abs(d) < 1, `fast-forward ${d.toFixed(2)} dB from the game's music`);
 });
 
 test('alignLag finds the game\'s place in the track to the sample, and says so when it can\'t', () => {

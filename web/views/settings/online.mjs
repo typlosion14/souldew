@@ -1,5 +1,5 @@
-// Settings › Online: sharing your screen with the other players, Discord live runs and the anonymous "playing now"
-// count, the stream overlays' coffee hint.
+// Settings › Online: sharing your screen with the other players, Discord live runs, "Show what I'm playing on Discord"
+// (lib/discordactivity.mjs) and the anonymous "playing now" count, the stream overlays' coffee hint.
 import { html } from '/vendor/htm-preact.mjs';
 import { t, currentLang } from '../../lib/i18n.mjs';
 import { api } from '../../lib/api.mjs';
@@ -25,6 +25,11 @@ export function OnlineSection({ cfg, save, toast, reloadStatus }) {
       <${Elsewhere} icon="signal">${t('set.connElsewhere', 'Invite codes, relays and who is online:')} <a href="#/link">${t('nav.link', 'Connection')}</a><//>
     <//>
     <${Group} title="Discord"><${Item} id="discord"><${LiveRunsSettings} /><//>
+      <${Item} id="discord-activity"><${Check} checked=${cfg.discordActivity !== false} onChange=${(v) => save({ discordActivity: v })}
+        label=${t('set.discordActivity', 'Show what I’m playing on Discord')}
+        hint=${t('set.discordActivityHint', 'Your Discord status says “Playing souldew” with the game, the mode, your badges and how long you’ve been playing – through the Discord app on this computer. Never invite codes, file paths or the other players’ names.')} />
+        <${Check} checked=${cfg.discordArea !== false} disabled=${cfg.discordActivity === false} onChange=${(v) => save({ discordArea: v })}
+          label=${t('set.discordArea', 'Show the area')} hint=${t('set.discordAreaHint', 'Where you are in the game, like “Route 104”.')} /><//>
       <${Item} id="presence"><label class="check"><input type="checkbox" checked=${cfg.presence !== false} onChange=${(e) => save({ presence: e.target.checked })} /><span>${t('set.presence', 'Count me in “playing now” (anonymous)')}
         <span class="hint">${t('set.presenceHint2', 'Only while a game runs: system, mode (solo, Nuzlocke, SoulLink or Play together) and app version with a random id, for the player count on the souldew Discord. And once a day an anonymous “souldew was used today” for the team’s statistics (version, system, week of first use, how many recent days) – no name, no game, no IP stored, no id that stays.')}
           ${' '}<a href=${LINKS.privacy} onClick=${(e) => { e.preventDefault(); e.stopPropagation(); openExternal(currentLang() === 'de' ? LINKS.privacy : LINKS.privacyDocs); }}>${t('set.presenceMore', 'What exactly is sent')}</a></span></span></label><//>

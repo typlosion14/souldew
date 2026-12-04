@@ -65,7 +65,7 @@ public class SoulLinkBridge {
 
     public static void main(String[] args) throws Exception {
         if (args.length == 0) {
-            System.err.println("usage: info <rom> [<settings> <seed>] | fields | randomize <rom> <out> <settings> <seed> <log> <json>");
+            System.err.println("usage: info <rom> [<settings> <seed>] | wild <rom> | fields | randomize <rom> <out> <settings> <seed> <log> <json>");
             System.exit(2);
         }
         try {
@@ -79,6 +79,8 @@ public class SoulLinkBridge {
                 FileOutputStream o = new FileOutputStream(args[2]);
                 o.write((byte[]) f.get(h));
                 o.close();
+            } else if ("wild".equals(args[0])) {
+                wild(args[1]);
             } else if ("fields".equals(args[0])) {
                 fields();
             } else if ("randomize".equals(args[0])) {
@@ -289,6 +291,49 @@ public class SoulLinkBridge {
         // (last: the trial changes the loaded game's data)
         if (props != null && !(h instanceof Abstract3DSRomHandler)) sb.append(",\"trial\":").append(json(trial(h, props, seed)));
         sb.append('}');
+        System.out.println("@@JSON " + sb);
+    }
+
+    /**
+     * The game's wild encounters as they are in the file, nothing changed or written – for the Type lottery challenge
+     * mode (server/lib/wildtypes.mjs): every encounter set's name and its slots [species, min level, max level], and
+     * each Pokémon's types in this game.
+     */
+    private static void wild(String rom) throws Exception {
+        RomHandler h = load(rom, false);
+        StringBuilder sb = new StringBuilder("{\"encounters\":[");
+        List<EncounterSet> sets = new ArrayList<EncounterSet>();
+        try {
+            sets = h.getEncounters(true);
+        } catch (Exception ignored) {
+        }
+        boolean first = true;
+        java.util.Set<Pokemon> seen = new java.util.LinkedHashSet<Pokemon>();
+        for (EncounterSet es : sets) {
+            if (!first) sb.append(',');
+            first = false;
+            sb.append("{\"area\":").append(json(es.displayName)).append(",\"slots\":[");
+            boolean f2 = true;
+            for (Encounter enc : es.encounters) {
+                if (enc.pokemon == null) continue;
+                seen.add(enc.pokemon);
+                if (!f2) sb.append(',');
+                f2 = false;
+                sb.append('[').append(enc.pokemon.number).append(',').append(enc.level).append(',').append(Math.max(enc.level, enc.maxLevel)).append(']');
+            }
+            sb.append("]}");
+        }
+        sb.append("],\"types\":{");
+        first = true;
+        for (Pokemon p : seen) {
+            if (p.formeNumber > 0) continue;
+            if (!first) sb.append(',');
+            first = false;
+            sb.append('"').append(p.number).append("\":[").append(json(p.primaryType == null ? null : p.primaryType.name()));
+            if (p.secondaryType != null) sb.append(',').append(json(p.secondaryType.name()));
+            sb.append(']');
+        }
+        sb.append("}}");
         System.out.println("@@JSON " + sb);
     }
 

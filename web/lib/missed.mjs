@@ -36,6 +36,15 @@ export const wildBattle = (c) => c.wild > 0 && c.wild >= 3 * c.trainer;
  */
 const BEFORE_BATTLE = 10000;
 const samePlace = (a, b) => a.gen === b.gen && a.id === b.id;
+/**
+ * A battle that "ended" and is back this soon with the same opponent – no more HP than it had – never ended: a battle
+ * reading that flickered (a flag read in the middle of an overlay swap, a copy being rewritten). It goes on as the same
+ * battle, and its "not caught" record is dropped. (A new encounter takes longer than this – the battle fades out, the
+ * player walks, the next one fades in – and its Pokémon comes at full HP.)
+ */
+export const RESUME_MS = 2500;
+const sameFoe = (a, b) => !!a && !!b && a.species === b.species && a.level === b.level && (a.maxHp ?? null) === (b.maxHp ?? null)
+  && !!a.shiny === !!b.shiny && !(Number.isFinite(a.hp) && Number.isFinite(b.hp) && b.hp > a.hp);
 
 export class MissedTracker {
   constructor({ wait = MISSED_WAIT } = {}) {
@@ -48,6 +57,7 @@ export class MissedTracker {
     this.records = [];
     this.mons = []; // when a new Pokémon showed up (ms) – the last few
     this.n = 0;
+    this.ended = null; // the battle that ended last: { cur, end, record } – for a battle that comes back at once (resumed)
   }
 
   /**
@@ -60,17 +70,27 @@ export class MissedTracker {
    * may have walked on into an area whose first encounter is still open, and the question asked about that one (#80).
    * A battle whose readings name two places (a reader that saw the battle go on after it ended, a place sign still
    * catching up at its start) has no known place; `placeLost` then says this game does show places – ask nothing.
+   *
+   * `unsure`: the reader took the battle off the panel without knowing it is over (a DS game without a battle flag yet,
+   * nothing changed in it for a while – shared/live/parse.mjs battleEndUnsure). That battle is never asked about: a
+   * question in the middle of a fight would burn the encounter with one click (#21).
    */
-  see(battle, now, here = null) {
+  see(battle, now, here = null, { unsure = false } = {}) {
     if (here) this.placed = true;
     if (battle) {
       if (!battle.enemy?.species) return null;
+      if (!this.cur) this.cur = this.resumed(battle.enemy, now);
       if (!this.cur) {
         const before = this.last && now - this.last.at <= BEFORE_BATTLE ? this.last.here : null;
         this.cur = { from: now, foe: null, here: null, before, mixed: false, wild: 0, trainer: 0 };
       }
       this.cur[battle.kind === 'wild' ? 'wild' : 'trainer']++;
       this.cur.foe = battle.enemy;
+      // (a wild battle's Pokémon is the one most readings showed – a stray reading at its end, a party left in the heap,
+      // must not become the Pokémon asked about)
+      const k = `${battle.enemy.species}/${battle.enemy.level ?? ''}`;
+      const seen = this.cur.foes || (this.cur.foes = new Map());
+      seen.set(k, { n: (seen.get(k)?.n || 0) + 1, enemy: battle.enemy });
       if (here && !this.cur.here) this.cur.here = here;
       else if (here && !samePlace(this.cur.here, here)) this.cur.mixed = true;
       return null;
@@ -82,10 +102,27 @@ export class MissedTracker {
     // the battles before this one: a catch of theirs shows up before this one is over, never later
     for (const r of this.records) if (r.until === null) r.until = now;
     const at = c.mixed ? null : c.here || c.before;
-    const r = wildBattle(c) ? { id: ++this.n, foe: c.foe, from: c.from, end: now, until: null, here: at, ...(!at && this.placed ? { placeLost: true } : {}), asked: false } : null;
+    this.ended = { cur: c, end: now };
+    const foe = c.foes ? [...c.foes.values()].reduce((a, x) => (x.n > a.n ? x : a)).enemy : c.foe;
+    const r = wildBattle(c) && !unsure ? { id: ++this.n, foe, from: c.from, end: now, until: null, here: at, ...(!at && this.placed ? { placeLost: true } : {}), asked: false } : null;
     if (r) this.records.push(r);
+    this.ended.record = r;
     this.prune();
     return r;
+  }
+
+  /**
+   * A battle reading with opponent `foe` at `now` right after a battle ended (RESUME_MS) with that very opponent: the
+   * same battle going on – its state back, the record of its end gone (unless its question was handed out already).
+   * → the battle's state, or null for a new battle.
+   */
+  resumed(foe, now) {
+    const e = this.ended;
+    this.ended = null;
+    if (!e || now - e.end > RESUME_MS || !sameFoe(e.cur.foe, foe) || e.record?.asked) return null;
+    if (e.record) this.records = this.records.filter((r) => r !== e.record);
+    for (const r of this.records) if (r.until === e.end) r.until = null;
+    return e.cur;
   }
 
   prune() {

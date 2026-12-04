@@ -192,20 +192,48 @@ function drawFrame() {
   streamFrame();
 }
 
-// The partners' video (captureStream) at the picture's own size, as before the sharp scaling: the bigger drawing buffer
-// would only cost upload and encoder time. Drawn only while someone watches.
-let streamCanvas = null;
-function streamFrame() {
-  if (!streamCanvas) return;
-  const w = pic.w || canvas.width;
-  const h = pic.h || canvas.height;
-  if (streamCanvas.width !== w || streamCanvas.height !== h) {
-    streamCanvas.width = w;
-    streamCanvas.height = h;
+// The partners' video (captureStream): drawn only while someone watches, at most at the stream's own frame rate (30 a
+// second – lib/sync.mjs VIDEO – not one copy per game frame, 60), at the picture's own size or a whole
+// factor below it (a 2×/3× renderer's picture is scaled back to about the 3DS's own 400 px: the encoder scales it there
+// anyway, and every copy of a bigger picture costs this page's thread – which holds the host back, server/lib/ctr.mjs).
+// When the partners stop watching, lib/sync.mjs stops the track: then the canvas goes too (T93: until 3.1 it was drawn
+// every frame for the rest of the session once anybody had watched).
+const STREAM_W = 384; // the video's width (lib/sync.mjs _limitBitrate) – the canvas stays at least this wide
+let streamCap = null; // { canvas, stream, fps, last, manual }
+function streamFrame(force = false) {
+  const c = streamCap;
+  if (!c) return;
+  const tracks = c.stream.getVideoTracks();
+  if (!tracks.length || tracks.every((tr) => tr.readyState === 'ended')) {
+    releaseStream();
+    return;
   }
-  const x = streamCanvas.getContext('2d');
-  x.imageSmoothingEnabled = false; // a whole factor down: the game's pixels exactly
+  if (!tracks.some((tr) => tr.enabled) && !force) return; // (nobody sees it right now – the track is switched off)
+  const now = performance.now();
+  if (!force && now - c.last < 1000 / c.fps - 4) return;
+  c.last = now;
+  const w0 = pic.w || canvas.width;
+  const h0 = pic.h || canvas.height;
+  const fit = Math.min(w0, (h0 * 4) / 3);
+  const k = Math.max(1, Math.floor(fit / STREAM_W));
+  const w = Math.round(w0 / k);
+  const h = Math.round(h0 / k);
+  if (c.canvas.width !== w || c.canvas.height !== h) {
+    c.canvas.width = w;
+    c.canvas.height = h;
+  }
+  const x = c.canvas.getContext('2d', { alpha: false });
+  x.imageSmoothingEnabled = k > 1 || smooth; // (a whole factor down from the core's own size: its pixels exactly)
   x.drawImage(canvas, 0, 0, w, h);
+  if (c.manual) for (const tr of tracks) tr.requestFrame?.();
+  st.streamFrames = (st.streamFrames || 0) + 1;
+}
+function releaseStream() {
+  const c = streamCap;
+  streamCap = null;
+  if (!c) return;
+  for (const tr of c.stream.getTracks()) tr.stop();
+  c.canvas.width = c.canvas.height = 0; // (its pixels freed now, not whenever the collector comes)
 }
 function onVideo(p) {
   const v = new DataView(p.buffer, p.byteOffset, 8);
@@ -631,8 +659,9 @@ function onEvent(p) {
 function showError(text, code = null) {
   const w = document.getElementById('wait');
   if (w) w.textContent = text;
-  // (detail: the host's last log lines – the graphics card, the driver – for "Save diagnostics")
-  post({ type: 'emu-error', message: text, code, detail: st.log.slice(-12).join('\n') });
+  // (detail: the host's last log lines – the graphics card, the driver – for "Save diagnostics"; renderer: the one it
+  // ran with – 'software' when Vulkan didn't work on this graphics card, the play view then says so)
+  post({ type: 'emu-error', message: text, code, detail: st.log.slice(-12).join('\n'), renderer: st.renderer || null });
 }
 
 // ---- the stream from the host ------------------------------------------------------------------------------------
@@ -780,7 +809,7 @@ async function readStream(reader) {
       const len = v.getUint32(4, true);
       if (buf.length - o - 8 < len) break;
       const p = buf.subarray(o + 8, o + 8 + len);
-      if (type === MSG.VIDEO) onVideo(p.slice());
+      if (type === MSG.VIDEO) onVideo(p); // (buf is never written again: the picture needs no copy of its own)
       else if (type === MSG.AUDIO) onAudio(p);
       else if (type === MSG.FFSOUND) onFfSound(p);
       else if (type === MSG.SFX) onSfx(p);
@@ -1096,9 +1125,19 @@ window.__emu = {
   captureStream(fps = 15) {
     try {
       if (!st.ready || !canvas.captureStream) return null;
-      streamCanvas ||= document.createElement('canvas');
-      streamFrame();
-      return streamCanvas.captureStream(fps);
+      releaseStream(); // (one video at a time: lib/sync.mjs asks again only after its track ended)
+      const c = { canvas: document.createElement('canvas'), stream: null, fps: Math.max(1, Math.min(30, fps)), last: 0, manual: false };
+      // frames only when this page draws one (requestFrame) – where that isn't there, the canvas' own rate
+      const s0 = c.canvas.captureStream(0);
+      const tr0 = s0.getVideoTracks()[0];
+      if (tr0 && typeof tr0.requestFrame === 'function') [c.stream, c.manual] = [s0, true];
+      else {
+        s0.getTracks().forEach((tr) => tr.stop());
+        c.stream = c.canvas.captureStream(c.fps);
+      }
+      streamCap = c;
+      streamFrame(true);
+      return c.stream;
     } catch {
       return null;
     }

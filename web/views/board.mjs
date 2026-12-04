@@ -8,8 +8,8 @@ import { play } from '../lib/sound.mjs';
 import {
   progression, pairState, setEncounter, markDead, revive, markExtraDead, party, live, counts, checks, feedList, feed, feedText, causeText, msg, areaName, joinNames,
   players as getPlayers, rules as getRules, levelCap, dupeOf, resumeRun, slotsOf, encounter, openAreas, runStats, isNuzlocke, logRulesChange,
-  stampLivesChange, allowedRulesPatch, hostSlotOf, canEditRules, lives as getLives, livesFor, lastWildAt, genOfRun, shinyNote, beforeBalls, linkCandidates,
-  liveFresh,
+  stampLivesChange, allowedRulesPatch, hostSlotOf, canEditRules, lives as getLives, livesFor, lastWildAt, genOfRun, shinyNote, beforeBalls, linkCandidates, moveEncounter,
+  liveFresh, modeStateOf, capEstimateText,
 } from '../lib/run.mjs';
 import { writeHostRules } from '../lib/hostrules.mjs';
 import { PartyPanel, PartyGrid, TeamColumns, unhatched } from './party.mjs';
@@ -21,13 +21,16 @@ import { RestartModal } from './restart.mjs';
 import { KeepIntroItem } from './introsave.mjs';
 import { SaveImportDialog } from './saveimport.mjs';
 import { useStreamer } from '../lib/streamer.mjs';
-import { NuzlockeRules, Choice, TypeHelpRule, LivesRule, SoulLinkRules, SoulLinkAuto, HostRulesNote, BallsRule, LinkRules, GiftRule, RaidRules } from './nuzrules.mjs';
+import { NuzlockeRules, Choice, TypeHelpRule, LivesLeft, SoulLinkRules, SoulLinkAuto, HostRulesNote, BallsRule, LinkRules, GiftRule, RaidRules } from './nuzrules.mjs';
 import { ShareButton, HallOfFame } from './liveshare.mjs';
 import { deathEvent } from '../lib/liveshare.mjs';
 import { LinkButtons, LinkGroupButton, HeadToHead, linkUnavailable } from './linkplay.mjs';
 import { RpsStart } from './rps.mjs';
 import { RaidStart } from './raid.mjs';
 import { RAID_SYSTEMS } from '/shared/live/raidhp.mjs';
+import { ChallengeModes, ModeStatus, RunModes, marksOfState, BlameCard } from './modes.mjs';
+import { modesUnknownTo } from '../lib/modes.mjs';
+import { TIGHT_CAPS } from '/shared/modes.mjs';
 import { PartnerTogether } from './together.mjs';
 
 
@@ -65,6 +68,7 @@ export function Board() {
   ];
   return html`<div data-v=${docVersion}>
     <${BoardHead} counts=${c} />
+    <${RunModes} onOpen=${() => setTab('rules')} />
     <div class="tabbar"><div class="tabs" role="tablist" data-pad-tabs>
       ${TABS.map(([k, l]) => html`<button role="tab" aria-selected=${tab === k} class=${tab === k ? 'on' : ''} onClick=${() => setTab(k)}>${l}
         ${k === 'live' && warn.length > 0 ? html`<span class="count">${warn.length}</span>` : ''}${k === 'graves' && c.dead > 0 ? html`<span class="count">${c.dead}</span>` : ''}</button>`)}
@@ -102,7 +106,7 @@ function PlayerTag({ slot, right }) {
         // each fact stays in one piece when the line wraps in a narrow head card ("cap 17", not "cap ⏎ 17")
         ? [l.source === 'live' ? t('board.liveNow', 'live') : t('board.fromSave', 'from save'), ago(l.at),
           l.badges !== undefined ? t('board.badges', '{n} badge|{n} badges', { n: l.badges, count: l.badges }) : null,
-          cap.cap && getRules(doc, manifest).levelCaps ? t('board.cap', 'cap {n}', { n: cap.cap }) : null,
+          cap.cap && getRules(doc, manifest).levelCaps ? (cap.source === 'scaled' ? html`<span title=${capEstimateText(cap.pct)}>${t('board.capEstimated', 'cap ≈{n}', { n: cap.cap })}</span>` : t('board.cap', 'cap {n}', { n: cap.cap })) : null,
           lv ? html`<span class=${lv.low || lv.out ? 'lives-low' : ''}>${t('board.livesFact', '{n} life left|{n} lives left', { n: lv.left, count: lv.left })}</span>` : null].filter(Boolean)
           .map((x, i) => html`${i ? ' · ' : ''}<span class="fact">${x}</span>`)
         : playingHere ? t('board.playingNoTeam', 'playing – no team yet')
@@ -223,6 +227,7 @@ function BoardHead({ counts: c }) {
       ${st.state !== 'won' && html`<button class="btn primary small" onClick=${() => setModal('restart')}
         title=${solo ? t('end.restartHintSolo', 'A new attempt with the same settings and rules – with a new randomizer seed.') : t('end.restartHint', 'A new run with the same settings and a new randomizer seed – the others are invited.')}><${Icon} name="reset" size=${14} />${t('end.restart', 'New attempt …')}</button>`}
       <button class="btn small ghost" onClick=${() => resumeRun(doc, me)} title=${t('over.resumeHint', 'Undo: the run goes on as before, tracking resumes.')}>${t('end.resume', 'Play on after all')}</button>
+      ${!solo && slots.length > 1 && html`<${BlameCard} compact />`}
     </div>`}
     <${RunSteps} onInvite=${() => setModal('invite')} />
     ${modal === 'end' && html`<${EndRunModal} onClose=${() => setModal(null)} />`}
@@ -242,7 +247,8 @@ function BoardHead({ counts: c }) {
 /** Why the run ended, when the app ended it (blackout / deathless rule). */
 function endReason(st) {
   if (!st?.auto) return '';
-  return { blackout: t('end.reasonBlackout', 'blackout'), deathless: t('end.reasonDeathless', 'deathless rule'), wipe: t('end.reasonWipe', 'team wiped'), lives: t('end.reasonLives', 'out of lives') }[st.reason] || '';
+  return { blackout: t('end.reasonBlackout', 'blackout'), deathless: t('end.reasonDeathless', 'deathless rule'), wipe: t('end.reasonWipe', 'team wiped'), lives: t('end.reasonLives', 'out of lives'),
+    roulette: t('end.reasonRoulette', 'the roulette’s pick fell'), boss: t('end.reasonBoss', 'boss sudden death'), bomb: t('end.reasonBomb', 'the bomb went off') }[st.reason] || '';
 }
 
 /**
@@ -357,24 +363,26 @@ export function InviteBody({ manifest, heading = true, autoFriends = [] }) {
 
 // One SoulLink pair as two party-menu panels (your mon | partner's mon) joined by a strand. Three or four players:
 // the area with its strand on top, everybody's panel below it in the same columns as the head.
-function GroupRow({ area, mons, leads, onPick }) {
+function GroupRow({ area, mons, leads, onPick, marksOf }) {
   const { doc, manifest, runData } = useApp();
   const slots = slotsOf(manifest);
   const st = area ? pairState(doc, area, slots).state : 'empty';
   const dead = st === 'dead';
+  // (the challenge modes' markers: the roulette's pick, the bomb – on every Pokémon of the group)
+  const marks = marksOf && area && !dead ? marksOf(area) : [];
   const side = (slot) => {
     const mon = mons[slot];
     return html`<${PartyPanel} mon=${mon} gen=${runData.gen} accent=${`var(--${slot})`} lead=${!!mon && leads[slot] === mon} dead=${dead}
-      types=${mon && !mon.maxHp ? runData.types(mon.species, slot) : null} placeholder=${t('board.noMon', 'not in the team')} onPick=${onPick ? (m) => onPick(m, slot) : null} />`;
+      types=${mon && !mon.maxHp ? runData.types(mon.species, slot) : null} placeholder=${t('board.noMon', 'not in the team')} onPick=${onPick ? (m) => onPick(m, slot) : null} marks=${marks} />`;
   };
   const label = area ? areaName(doc, manifest, area) : t('board.unlinked', 'unassigned');
   const strand = html`<svg viewBox="0 0 120 26" preserveAspectRatio="none" aria-hidden="true"><path class="strand" vector-effect="non-scaling-stroke" d="M1 13 C 30 2, 50 24, 60 13 S 92 2, 119 13" /></svg>`;
   if (slots.length === 2) {
-    return html`<div class=${`pair-row ${dead ? 'dead' : st === 'linked' ? 'alive' : ''}`}>
+    return html`<div class=${`pair-row ${dead ? 'dead' : st === 'linked' ? 'alive' : ''} ${marks.includes('roulette') ? 'mm-pick' : ''}`}>
       ${side(slots[0])}<div class="pair-knot">${strand}<span class="area" title=${label}>${label}</span></div>${side(slots[1])}
     </div>`;
   }
-  return html`<div class=${`group-row ${dead ? 'dead' : st === 'linked' ? 'alive' : st}`}>
+  return html`<div class=${`group-row ${dead ? 'dead' : st === 'linked' ? 'alive' : st} ${marks.includes('roulette') ? 'mm-pick' : ''}`}>
     <div class="group-knot">${strand}<span class="area" title=${label}>${label}</span>${area && html`<span class="group-st">${stateLabel(st, slots.length)}</span>`}</div>
     <div class=${`group-mons n${slots.length}`}>${slots.map((s) => html`<div class="group-cell" key=${s}>${side(s)}</div>`)}</div>
   </div>`;
@@ -431,6 +439,8 @@ function LiveTab({ warnings }) {
   const rows = areas.map((area) => ({ area, mons: Object.fromEntries(slots.map((s) => [s, teams[s].find((m) => m.area === area)])) }));
   const unassigned = slots.flatMap((s) => teams[s].filter((m) => !m.area).map((m) => ({ mons: { [s]: m } })));
   const deadPair = (m) => !!m.area && pairState(doc, m.area, slots).state === 'dead';
+  const marksAt = marksOfState(modeStateOf(doc, manifest));
+  const marksOf = (m) => (m?.area && !deadPair(m) ? marksAt(m.area) : []);
   const areaOf = (m) => (m.area ? areaName(doc, manifest, m.area) : t('board.unlinked', 'unassigned'));
   // a team not read for a while (the player stopped, their tracking doesn't arrive – #58): the team as last seen, said so
   const staleNote = (s) => {
@@ -445,11 +455,11 @@ function LiveTab({ warnings }) {
     ${slots.length === 2
       ? html`<div class="pair-row pair-head">${who(slots[0])}<span class="pair-gap"></span>${who(slots[1])}</div>`
       : html`<div class=${`group-mons group-head n${slots.length}`}>${slots.map((s) => who(s))}</div>`}
-    ${rows.map((r) => html`<${GroupRow} key=${r.area} ...${r} leads=${leads} onPick=${pick} />`)}
+    ${rows.map((r) => html`<${GroupRow} key=${r.area} ...${r} leads=${leads} onPick=${pick} marksOf=${marksAt} />`)}
     ${unassigned.map((r, i) => html`<${GroupRow} key=${`u${i}`} ...${r} leads=${leads} onPick=${pick} />`)}
   </div>`;
   const teamsView = html`<${TeamColumns} slots=${slots} teams=${teams} names=${Object.fromEntries(slots.map((s) => [s, names[s].name]))} gen=${runData.gen} me=${me} notes=${notes}
-    typesOf=${(id, s) => runData.types(id, s)} caption=${areaOf} isDead=${deadPair} onPick=${pick} />`;
+    typesOf=${(id, s) => runData.types(id, s)} caption=${areaOf} isDead=${deadPair} onPick=${pick} marksOf=${marksOf} />`;
   const empty = rows.length + unassigned.length === 0;
   const shown = detail && ((detail.key && teams[detail.slot]?.find((m) => m.key === detail.key)) || (!detail.key && detail.mon));
   return html`<div class="stack-l">
@@ -460,7 +470,7 @@ function LiveTab({ warnings }) {
           <p class="muted prose">${solo ? t('board.emptyTextSolo', 'Start the game – as soon as you have Pokémon, your team appears here live.')
             : slots.length > 2 ? t('board.emptyTextGroup', 'Start the game – as soon as you have Pokémon, every team appears here live, group by group.')
               : t('board.emptyText', 'Start the game – as soon as you have Pokémon, both teams appear here live, pair by pair.')}</p></div>`
-      : solo ? html`<${SoloTeam} team=${teams.p1} areaOf=${areaOf} isDead=${deadPair} onPick=${(m) => pick(m, 'p1')} />`
+      : solo ? html`<${SoloTeam} team=${teams.p1} areaOf=${areaOf} isDead=${deadPair} onPick=${(m) => pick(m, 'p1')} marksOf=${marksOf} />`
         : html`<section class="stack">
           <div class="row live-view-bar"><span class="small faint">${view === 'teams'
             ? slots.length > 2 ? t('board.viewTeamsHintGroup', 'Every team as in the game menu') : t('board.viewTeamsHint', 'Both teams as in the game menu')
@@ -477,19 +487,20 @@ function LiveTab({ warnings }) {
 }
 
 /** Solo live view: the team as in the game menu, with the level cap, the next boss and the box next to it. */
-function SoloTeam({ team, areaOf, isDead, onPick }) {
+function SoloTeam({ team, areaOf, isDead, onPick, marksOf }) {
   const { doc, manifest, runData } = useApp();
   const r = getRules(doc, manifest);
-  const { cap, boss } = levelCap(doc, manifest, 'p1');
+  const { cap, boss, tight, base: tightBase, source, pct } = levelCap(doc, manifest, 'p1');
   const l = live(doc, 'p1');
   const over = cap && r.levelCaps ? team.filter((m) => m.level > cap).length : 0;
   return html`<section class="solo-team">
     <${PartyGrid} party=${team} gen=${runData.gen} accent="var(--p1)" label=${t('play.yourTeam', 'Your team')}
-      typesOf=${(id) => runData.types(id, 'p1')} isDead=${isDead} onPick=${onPick}
+      typesOf=${(id) => runData.types(id, 'p1')} isDead=${isDead} onPick=${onPick} marksOf=${marksOf}
       caption=${(m) => `${areaOf(m)}${cap && r.levelCaps && m.level > cap ? ` · ${t('solo.overCap', 'over the cap')}` : ''}`} />
     <aside class="solo-side panel">
       ${cap && r.levelCaps ? html`<div class=${`solo-cap ${over ? 'over' : ''}`}><span class="small muted">${t('cap.title', 'Level cap')}</span>
-        <b class="num">${cap}</b><span class="small">${boss?.name || ''}</span></div>` : null}
+        <b class="num">${cap}</b><span class="small">${boss?.name || ''}</span>${tight && html`<span class="tiny faint">${t('modes.capTight', 'Tight caps: {base} − {n}', { base: tightBase, n: TIGHT_CAPS })}</span>`}
+        ${source === 'scaled' && html`<span class="tiny cap-est-note">≈ ${capEstimateText(pct)}</span>`}</div>` : null}
       ${over > 0 && html`<p class="warning error">${t('solo.overCapN', '{n} Pokémon over the cap – box them before the boss.|{n} Pokémon over the cap – box them before the boss.', { n: over, count: over })}</p>`}
       <dl class="solo-facts">
         <dt>${t('solo.box', 'In the box')}</dt><dd class="num">${l?.boxCount ?? '–'}</dd>
@@ -531,11 +542,11 @@ function Inbox() {
       return html`<div class="inbox-item">
         <${Sprite} id=${it.mon.species} shiny=${it.mon.shiny} gen=${runData.gen} />
         <div><b>${it.mon.nickname || speciesName(it.mon.species)}</b> <span class="small muted">${t('common.lv', 'Lv')} ${it.mon.level || it.mon.metLevel || '?'}${it.mon.shiny ? ` · ${t('common.shiny', 'shiny')}` : ''}</span>
-          <div class="small muted">${it.where ? t('inbox.caughtAt', 'Caught at {where}', { where: it.where }) : t('inbox.noLocation', 'This game doesn’t record where it was caught')}${it.reason === 'occupied' ? ` – ${t('inbox.occupied', 'you already have an encounter there')}` : ''}${it.reason === 'egg' ? ` – ${t('inbox.egg', 'hatched from an egg: pick the area it counts for')}` : ''}${it.reason === 'special' ? ` – ${t('inbox.special', 'a trade or gift, not a route encounter: pick the area it counts for')}` : ''}${it.reason === 'dupe' ? ` – ${it.dupeMissed ? t('inbox.dupeMissed', 'dupes clause: this evolution line already got away once ({area})', { area: areaName(doc, manifest, it.dupeArea) }) : t('inbox.dupe', 'dupes clause: this evolution line is already caught ({area})', { area: areaName(doc, manifest, it.dupeArea) })}` : ''}</div></div>
+          <div class="small muted">${it.where ? t('inbox.caughtAt', 'Caught at {where}', { where: it.where }) : t('inbox.noLocation', 'This game doesn’t record where it was caught')}${it.reason === 'occupied' ? ` – ${t('inbox.occupied', 'you already have an encounter there')}` : ''}${it.reason === 'egg' ? ` – ${t('inbox.egg', 'hatched from an egg: pick the area it counts for')}` : ''}${it.reason === 'special' ? ` – ${t('inbox.special', 'a trade or gift, not a route encounter: pick the area it counts for')}` : ''}${it.reason === 'handEntry' ? ` – ${t('inbox.handEntry', 'the {name} you entered for {area}? “Assign” links it', { name: speciesName(it.mon.species), area: areaName(doc, manifest, it.guess) })}` : ''}${it.reason === 'removed' ? ` – ${t('inbox.removed', 'taken off its encounter by hand: assign it to an area, or ignore it')}` : ''}${it.reason === 'dupe' ? ` – ${it.dupeMissed ? t('inbox.dupeMissed', 'dupes clause: this evolution line already got away once ({area})', { area: areaName(doc, manifest, it.dupeArea) }) : t('inbox.dupe', 'dupes clause: this evolution line is already caught ({area})', { area: areaName(doc, manifest, it.dupeArea) })}` : ''}</div></div>
         <div class="row" style="gap:6px">
           <select value=${sel} onChange=${(e) => setAssign({ ...assign, [it.mon.key]: e.target.value })} aria-label=${t('inbox.chooseArea', 'Choose area')}>
             <option value="">${t('inbox.chooseArea', 'Choose area')} …</option>
-            ${areas.map((a) => html`<option value=${a.key} disabled=${!!doc.get(`enc:${a.key}:${me}`)}>${a.name}</option>`)}
+            ${areas.map((a) => html`<option value=${a.key} disabled=${!!doc.get(`enc:${a.key}:${me}`) && !(it.reason === 'handEntry' && a.key === it.guess)}>${a.name}</option>`)}
           </select>
           <button class="btn small" disabled=${!sel} onClick=${() => { setEncounter(doc, manifest, sel, me, { outcome: 'caught', species: it.mon.species, nickname: it.mon.nickname, level: it.mon.level || it.mon.metLevel, metLevel: it.mon.metLevel ?? null, shiny: it.mon.shiny, key: it.mon.key, ...(it.mon.form ? { form: it.mon.form } : {}) }); dropItem(it.mon.key); }}>${t('inbox.assign', 'Assign')}</button>
           <button class="btn small ghost" onClick=${() => { doc.set(`${keep ? 'extra' : 'ign'}:${me}:${it.mon.key}`, { species: it.mon.species, nickname: it.mon.nickname || null, level: it.mon.level || null, shiny: !!it.mon.shiny, ...(keep ? { reason: keep } : {}), at: Date.now() }); dropItem(it.mon.key); }}>
@@ -575,7 +586,11 @@ function StatusChip({ status }) {
 }
 
 function RoutesTab() {
-  const { doc, manifest, me } = useApp();
+  const { doc, manifest, me, toast } = useApp();
+  // (Random link moved Pokémon for this death: a later death that involves them goes first – lib/run.mjs revive)
+  const undoDeath = (area) => {
+    if (revive(doc, area, manifest)?.refused) toast({ kind: 'warn', title: t('routes.undoLater', 'Undo the later death first'), text: t('routes.undoLaterText', 'A Pokémon Random link moved for this death has died since or was moved again – undo that death first.') });
+  };
   const [editing, setEditing] = useState(null);
   const [dying, setDying] = useState(null);
   const [onlyOpen, setOnlyOpen] = useState(false);
@@ -610,7 +625,7 @@ function RoutesTab() {
           if (onlyOpen || q) return null;
           const beaten = !!bosses[item.key];
           return html`<div class=${`boss ${beaten ? 'beaten' : ''} ${cap.boss?.key === item.key ? 'next' : ''}`}>
-            <strong>${item.name}</strong><span>${t('routes.cap', 'Level cap {n}', { n: item.cap })}</span><span class="spacer"></span>
+            <strong>${item.name}</strong>${item.cap != null && html`<span>${item.estimated ? t('routes.capEstimated', 'Level cap ≈{n}', { n: item.cap }) : t('routes.cap', 'Level cap {n}', { n: item.cap })}</span>`}<span class="spacer"></span>
             <button class="btn small ghost" onClick=${() => { doc.set(`boss:${item.key}`, beaten ? null : { at: Date.now(), by: me }); if (!beaten) feed(doc, { type: 'boss', slot: me, msg: msg('feed.boss', '{boss} defeated!', { boss: { area: item.key } }), text: t('feed.boss', '{boss} defeated!', { boss: item.name }) }); }}>
               ${beaten ? t('routes.beaten', 'defeated') : t('routes.markBeaten', 'mark as defeated')}</button>
           </div>`;
@@ -631,7 +646,7 @@ function RoutesTab() {
         }[st.state];
         const actions = html`<div class="row route-act" style="justify-content:flex-end">
           ${st.state === 'dead'
-            ? html`<button class="btn small ghost" onClick=${() => revive(doc, item.key, manifest)}>${t('routes.undo', 'undo')}</button>`
+            ? html`<button class="btn small ghost" onClick=${() => undoDeath(item.key)}>${t('routes.undo', 'undo')}</button>`
             : encs.some((e) => e?.outcome === 'caught') && html`<button class="btn small ghost" onClick=${() => setDying(item.key)}>${t('routes.died', 'died')}</button>`}
         </div>`;
         const edit = (s) => () => setEditing({ area: item.key, slot: s });
@@ -689,16 +704,21 @@ function EncounterModal({ area, slot, onClose }) {
   const dupe = species ? dupeOf(doc, manifest, runData, species, slot, area) : null;
   // "Caught" by hand: the Pokémon of that species waiting in "From your game" (or untracked in the team) can be linked,
   // so live tracking follows it (level, HP, its death) – one of them is picked by itself, several are offered
-  const cands = outcome === 'caught' && !existing?.key ? linkCandidates(doc, slot, species, slot === me ? inbox?.inbox : []) : [];
-  const [linkKey, setLinkKey] = useState(undefined); // undefined: not chosen yet – the only candidate is linked
-  const linked = cands.find((c) => c.key === (linkKey === undefined && cands.length === 1 ? cands[0].key : linkKey)) || null;
+  // (its evolution line too; and a team member filed under another area – picking it moves it here, #91)
+  const cands = outcome === 'caught' && !existing?.key ? linkCandidates(doc, slot, species, slot === me ? inbox?.inbox : [], { rd: runData, manifest, area }) : [];
+  const [linkKey, setLinkKey] = useState(undefined); // undefined: not chosen yet – the only candidate is linked (not one to move)
+  const only = cands.length === 1 && !cands[0].from ? cands[0].key : null;
+  const linked = cands.find((c) => c.key === (linkKey === undefined ? only : linkKey)) || null;
   const save = () => {
     const caught = outcome === 'caught';
     const key = (caught && (existing?.key || linked?.key)) || null;
-    setEncounter(doc, manifest, area, slot, {
-      outcome, species, nickname: caught ? nickname.trim() || (linked?.nickname ?? '') : '', level: caught ? Number(level) || linked?.level || null : null,
+    // (linked: the game's Pokémon as it is now – a Pidgey entered for the Pidgeotto it has become isn't an evolution)
+    const data = {
+      outcome, species: caught && linked ? linked.species : species, nickname: caught ? nickname.trim() || (linked?.nickname ?? '') : '', level: caught ? Number(level) || linked?.level || null : null,
       shiny: caught && (shiny || !!linked?.shiny), key, ...(caught && linked?.form ? { form: linked.form } : {}),
-    }, { by: me });
+    };
+    if (caught && linked?.from) moveEncounter(doc, manifest, linked.from, area, slot, data, { by: me });
+    else setEncounter(doc, manifest, area, slot, data, { by: me, rd: runData });
     if (linked && slot === me) setInbox?.({ ...inbox, inbox: (inbox?.inbox || []).filter((it) => it.mon.key !== linked.key) });
     onClose();
   };
@@ -735,7 +755,8 @@ function EncounterModal({ area, slot, onClose }) {
       ${cands.length > 0 && html`<div class="stack-s" role="group" aria-label=${t('enc.linkTitle', 'In your game')}>
         <b class="small">${t('enc.linkTitle', 'In your game')}</b>
         ${cands.map((c) => html`<label class="check"><input type="radio" name="enc-link" checked=${linked?.key === c.key} onChange=${() => setLinkKey(c.key)} />
-          <span>${t('enc.linkMon', '{name} (Lv. {lv}) – live tracking follows it', { name: c.nickname || speciesName(c.species), lv: c.level ?? '?' })}</span></label>`)}
+          <span>${c.from ? t('enc.linkMove', '{name} (Lv. {lv}) – now under {area}, moves here', { name: c.nickname || speciesName(c.species), lv: c.level ?? '?', area: areaName(doc, manifest, c.from) })
+            : t('enc.linkMon', '{name} (Lv. {lv}) – live tracking follows it', { name: c.nickname || speciesName(c.species), lv: c.level ?? '?' })}</span></label>`)}
         <label class="check"><input type="radio" name="enc-link" checked=${!linked} onChange=${() => setLinkKey(null)} /><span>${t('enc.linkNone', 'Don’t link – not in my game')}</span></label>
       </div>`}
       <div class="grid-3">
@@ -801,7 +822,8 @@ function killerText(k) {
   return `${speciesName(k.species)}${k.level ? ` ${t('common.lv', 'Lv')}\u00a0${k.level}` : ''}${kind ? ` (${kind})` : ''}`; // (no break inside "Lv 19")
 }
 
-function GravesTab() {
+/** The graveyard. readOnly: the overview window's (web/overview.mjs) – no save-file action, no sharing, a quiet empty line. */
+export function GravesTab({ readOnly = false }) {
   const { doc, manifest, runData, toast, me } = useApp();
   const slots = slotsOf(manifest);
   const solo = isNuzlocke(manifest);
@@ -809,8 +831,9 @@ function GravesTab() {
   const [busy, setBusy] = useState(false);
   const l = live(doc, me);
   const deadInTeam = (l?.party || []).filter((m) => m.area && pairState(doc, m.area, slots).state === 'dead');
+  if (readOnly && dead.length === 0) return html`<p class="small muted">${t('graves.empty', 'Nobody here yet')}</p>`;
   return html`<div class="stack-l">
-    ${deadInTeam.length > 0 && manifest.watch?.watching && manifest.watch.graveyard !== false && html`<section class="panel stack">
+    ${!readOnly && deadInTeam.length > 0 && manifest.watch?.watching && manifest.watch.graveyard !== false && html`<section class="panel stack">
       <h3>${t('graves.cleanTitle', 'Dead Pokémon are still in your team')}</h3>
       <p class="small muted">${t('graves.cleanText', 'Close the game first (save in-game). Then the app moves them into PC box 18 in your save file – with a backup.')}</p>
       <div><button class="btn danger" disabled=${busy} onClick=${async () => {
@@ -840,7 +863,7 @@ function GravesTab() {
           ${p.killer?.species && html`<span class="grave-killer tiny"><${Sprite} id=${p.killer.species} size=${24} gen=${runData.gen} />${killerText(p.killer)}</span>`}
           ${cause && !p.killer?.species && html`<span class="tiny faint">${cause}</span>`}
           ${p.diedAt && html`<time class="tiny faint">${ago(p.diedAt)}</time>`}
-          <${ShareButton} event=${deathEvent(doc, manifest, a.key)} small />
+          ${!readOnly && html`<${ShareButton} event=${deathEvent(doc, manifest, a.key)} small />`}
         </div>`;
       })}</div>`}
   </div>`;
@@ -1011,9 +1034,15 @@ export function RulesTab() {
       ${r.startAtBalls && html`<${BallsStatus} />`}
     </section>
     <section class="panel stack">
-      <h2>${t('lives.title', 'Lives')}</h2>
-      <${LivesRule} value=${r.lives} pool=${r.livesPool} players=${n} onChange=${set} left=${getLives(doc, manifest)} ended=${!!doc.get('run:status')} disabled=${locked}
-        names=${Object.fromEntries(Object.entries(getPlayers(doc, manifest)).map(([s, p]) => [s, p.name]))} />
+      <${ChallengeModes} title=${html`<h2>${t('modes.title', 'Challenge modes')}</h2>`}
+        intro=${solo ? t('modes.boardHintSolo', 'Optional twists on top of the rules – every change shows up in the log.') : t('modes.boardHint', 'Optional twists on top of the rules, the same for everyone – every change shows up in the log.')}
+        mode=${solo ? 'nuzlocke' : 'soullink'} players=${n} partner=${n === 2 ? getPlayers(doc, manifest)[slotsOf(manifest).find((s) => s !== me) || 'p2']?.name || '' : ''}
+        gameId=${manifest.game?.id || null} hack=${!!(manifest.game?.hackId || manifest.game?.hackName || manifest.patch)}
+        value=${r} onChange=${set} disabled=${locked} unknown=${solo ? [] : modesUnknownTo(doc, manifest).map((s) => getPlayers(doc, manifest)[s]?.name || s.toUpperCase())}
+        extras=${{
+          lives: html`<${LivesLeft} left=${getLives(doc, manifest)} ended=${!!doc.get('run:status')} names=${Object.fromEntries(Object.entries(getPlayers(doc, manifest)).map(([s, p]) => [s, p.name]))} />`,
+          roulette: html`<${ModeStatus} id="roulette" />`, typeLottery: html`<${ModeStatus} id="typeLottery" />`, bomb: html`<${ModeStatus} id="bomb" />`, randomLink: html`<${ModeStatus} id="randomLink" />`,
+        }} />
     </section>
     <section class="panel stack">
       <h2>${t('rules.battleHelp', 'Battle help')}</h2>

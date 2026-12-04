@@ -2,6 +2,244 @@
 
 `npm run release` takes the release notes from the section of the version being released.
 
+## 3.1.0
+
+- **Challenge modes.** A new step in the run assistant, right after the rules, collects optional twists for a run –
+  and Lives moved there too. The host sets them for everyone; the board's Rules tab shows the same list (only the host
+  can change it), and a "N on" chip under the board's head says what's on. Each mode has a short "How it works":
+  - **Hardcore Roulette:** once every team is full, a wheel picks one linked pair (a group with 3–4 players). If it
+    dies, the run is over – lives don't help. Optionally it spins again after every badge. Everyone sees the same spin
+    at the same moment, and the pick is marked on the board and in the play view.
+  - **Type lottery:** a wheel draws a type from the ones you can catch early in your game (every type of its wild
+    Pokémon when that isn't known). Only Pokémon of that type may join the team – one type for everyone or each their
+    own. A catch of another type still uses up its area; the board shows an amber note (several of them in one line,
+    with their count) and the log notes it.
+  - **Boss sudden death:** a single faint against a gym leader, the Elite Four or the champion ends the run. For Red,
+    Blue, Crystal, FireRed, LeafGreen and Emerald (English), where souldew knows every boss for sure.
+  - **Tight caps:** every level cap is 5 levels lower.
+  - **Bomb:** a bomb sits on one linked pair and jumps after every battle. If its carrier dies, it goes off – the run
+    is over, or, with Lives on, it costs the lives you set.
+  - **Random link (SoulLink):** when a Pokémon dies, a random one of the partner's dies instead of its own partner, and
+    the survivors are linked anew.
+  - **Blame account:** always there in a SoulLink – at the end of a run souldew shows who caused how many deaths and
+    whose Pokémon took the run down, in the run-over notice and on the board for as long as the run stays ended.
+  Draws are made by the host's app, so everyone sees the same result; whoever was away sees it when they come back.
+  Nothing changes for runs without the modes. Partners need souldew 3.1 to join a run that uses them.
+- **Challenge modes on stream.** Six new OBS widgets on the Stream page, listed while the open run uses the modes: a
+  strip of the active modes, the roulette wheel spinning live with the host's draw, the bomb (carrier, jump and
+  explosion), the type lottery wheel, a "boss on the line" plate during boss battles and the blame board with its
+  verdict. The alerts widget announces the roulette's pick, the bomb going off, a random link's victim and a run ended
+  by a mode. Like every widget they follow the run, your theme, streamer mode and reduced motion. The stream API has a
+  new `modes` object and events for them.
+- **Three new trophies:** House Rules (win a run with a challenge mode on), Rien ne va plus and Hot Potato.
+- **Discord shows what you're playing.** While souldew runs on your computer, your Discord status says “Playing
+  souldew” – with the game (ROM hacks by their own name), the mode (SoulLink, Nuzlocke, Play together and how many
+  players are online), the area, your badges, how long you've been playing and a “Get souldew” button; in the menus
+  just “In the menus”. It talks to the Discord app on your computer directly – nothing goes over the internet from
+  souldew – and quietly waits when Discord isn't running. Settings › Online › Discord: “Show what I'm playing on
+  Discord” (on by default) and “Show the area”. Never invite codes, file paths, run names or the other players' names;
+  with streamer mode on, a game souldew doesn't know by name is shown by its console only.
+- **Level caps in randomized runs are right now.** With the randomizer's "Adjust trainer levels" (Sun/Moon, Ultra
+  Sun/Ultra Moon: also "Adjust totem levels") the cap used to be the unmodified game's – a HeartGold run with +45 %
+  showed 13 for Falkner, whose team was at 19. Now the cap follows the randomized trainers everywhere it shows: the run
+  strip, the board, the routes list, the play view, the rule checks, the stream API / OBS, the hard cap and Tight caps
+  (5 below the corrected cap):
+  - Black/White and Black 2/White 2 take the caps read from the randomized game's own trainers instead of the original
+    games' table (a randomized Black 2 showed "13 · gym 1").
+  - HeartGold/SoulSilver, X/Y, Omega Ruby/Alpha Sapphire, Sun/Moon, Ultra Sun/Ultra Moon and the Game Boy games work
+    the cap out from the original game's and your level change, exactly the way the randomizer changes the levels.
+    Such a cap is marked "≈" with a line saying it's estimated (the stream API: `estimated`, `levelChange`).
+  - FireRed, LeafGreen, Ruby, Sapphire and Emerald: the caps couldn't be read from a game whose trainers' teams the
+    randomizer had rewritten (extra Pokémon for bosses, other movesets – "Nuzlocke hard mode") – so no cap at all, and
+    no hard cap in Emerald. They are read again.
+  - Sun/Moon, Ultra Sun/Ultra Moon name the cap's boss "Trial: Ilima" / "Grand trial: Hala" – the 12 is the cap for the
+    totem of Ilima's trial, not for the battle against Ilima himself.
+- **Fast-forward music as loud as the game.** With Turbo audio on “Music continues” souldew plays the song itself while
+  you fast-forward – the DS song from the game's sound archive (HeartGold/SoulSilver, the English Black/White and Black
+  2/White 2), the 3DS track from the game's own files. It used one fixed volume for that, and some songs came out much
+  louder than the game's own mix (HeartGold's title +3.5 LU, the 3DS title tracks +5 to +12.5 LU) and others quieter.
+  Now souldew listens to how loud the game plays each song at normal speed and plays it just as loud in fast-forward
+  (measured: within ±1 LU on HeartGold, Pokémon Y, Sun and Ultra Moon). Recorded loops (Game Boy, GBA, Diamond/Pearl/
+  Platinum) were the game's own sound already and stay as they are.
+- **3DS partner screens no longer stutter (T93).** The 3DS player no longer copies every picture once more, draws the
+  partners' video only at its own frame rate (not on every game frame) and stops drawing it once nobody watches – until
+  now it went on for the rest of the session after the first look. The 3DS video keeps its frame rate (tuned for motion,
+  a little more bitrate) instead of dropping frames.
+- **Partner screens: video or stills per partner.** A partner without a direct link no longer turns everybody's video
+  into still pictures – each watcher gets video or stills on their own, and the stills come up to twice a second as the
+  upload allows (up to 320 px wide, was 192 px every 1.5 s).
+- **Black/White and Black 2/White 2 in German and the other languages: no more “not caught?” in the middle of a
+  battle (#21).** In a German Black 2 the question “Wild … not caught – mark an area as used?” could come up right
+  after a Poké Ball the Pokémon broke out of, while the battle was still going. souldew trusted the English games'
+  battle flag address in the other languages once it had seen the right values there by chance – and a word changing
+  there ended the battle. Now souldew reads where your own ROM keeps its battle code (from the game file, any language,
+  also ROM hacks like Boundless Black 2), so the battle is known from the first moment. Where that isn't possible, a
+  battle is never taken as over just because nothing happened in it for a while, and such a battle is never asked
+  about. A battle reading that drops out for a moment and comes back with the same Pokémon is one battle, not two.
+- **No “not caught?” about the wrong Pokémon right after a catch.** In the moment a battle ended, souldew could take a
+  party still lying in memory for the opponent (seen in White 2: Bianca's Lillipup from the catching demo right after
+  catching a Patrat) – and then ask whether that Pokémon got away. The battle's own Pokémon is kept until the battle is
+  really over, and the question always names the Pokémon you actually fought.
+- **Boundless Black 2: your team no longer turns into Bianca's Lillipup (#18).** After Bianca's catching demo on
+  Route 19 the live team could show only her Lillipup (Lv. 5) instead of your own Pokémon – and keep it. souldew now
+  learns your trainer ID from your save data and never takes a party without one of your Pokémon, or a catching
+  demo's, for your team; it also finds your team behind many leftover battle copies in memory. “Reset” in the play
+  view now also makes live tracking read your team anew, like the “read again” button. And when souldew starts after
+  the demo (the app restarted, “where you left off”), the demo's Purrloin left in memory no longer shows up as the
+  opponent of your next wild battle, nor turns that battle into “the demo”.
+- **Spanish: a run is a “partida” everywhere** – the app said “run” in many places. Where a text also speaks of a save
+  file, it now says “archivo de guardado” or “partida guardada”, so the two don't get mixed up.
+
+### Windows code signing
+
+- We're still waiting for the final issue of our Windows code-signing certificate. Until it arrives, Windows
+  SmartScreen may show "Windows protected your PC" for the installer – choose "More info" › "Run anyway". The
+  update itself is the same file as on GitHub; a signed build follows as soon as the certificate is issued.
+
+### Known issues
+
+- German, French, Spanish, Italian and Japanese Black/White and Black 2/White 2 find their battle flag in the game file
+  itself; this was checked on the English editions and Boundless Black 2. If an edition doesn't reveal it, souldew
+  simply never asks "not caught?" for a battle it isn't sure has ended.
+- 3DS on some NVIDIA graphics cards (#97, #98): the fix from 3.0.3 hasn't been confirmed on NVIDIA hardware yet –
+  if a 3DS game still runs slowly or closes there, please send Save diagnostics.
+- Boss sudden death was played through in Emerald (a real gym battle against Roxanne). In Red, Blue, Crystal, FireRed
+  and LeafGreen the list of bosses is checked against the games' own data, but not yet in a running gym battle.
+- On a partner's screen, the host's announcements of the roulette's pick and the bomb's placement pop up under
+  “Partner” instead of the host's name.
+
+## 3.0.3
+
+- **New host rule: a hard level cap that really holds.** With the level caps on, the host can now also switch on
+  “Hard cap: no EXP at the cap” in the run assistant (off by default). A Pokémon at the cap then gains no EXP at all –
+  no “gained EXP” message, no level-up, no new move, no evolution, not even for a moment – and Rare Candies have no
+  effect, until the next badge raises the cap. EXP Share and Lucky Egg stop at the cap too, and a Pokémon that is
+  already above the cap stays where it is. souldew does this inside the game itself, so it holds frame by frame. For
+  now it works in the English Ruby, Sapphire and Emerald in the fast player (randomized runs too, also while linked for
+  trades and battles) – the versions where it has been tested against every way to gain a level. In other games and
+  versions, ROM hacks, the browser player or external emulators the run strip says that the hard cap isn't held there
+  and why. Team cards show a calm “At cap – EXP held”. (The Day Care is not covered: a Pokémon left there can still
+  grow past the cap – the level-cap warning still sees it.)
+- **The game panel in a window of its own.** In the desktop app a new button at the top of the panel next to the game
+  (“Open in a window”) opens the run overview in its own window: where you are and the level cap, the battle helper,
+  your team or linked groups, the graveyard and the rules. Drag it to a second screen – souldew remembers where you put
+  it and how big it was (unless that screen isn't connected any more). It updates live as you play: catches, deaths,
+  battles, the level cap. While it's open the panel next to the game folds away so the game gets the room; close the
+  window and the panel comes back as it was. The window closes by itself when you close the game, and it only shows
+  the run – it never changes anything.
+- **Black/White and Black 2/White 2 in French, Spanish, Italian, Japanese and Korean (#87).** These editions weren't
+  in souldew's game list: no name, no cover, and a run of one was handled like a Diamond/Pearl game – places got
+  wrong names (Route 1 showed as "Pokémon League"), items and legendaries those of the wrong generation. Now they're
+  recognised like the English and German ones (Korean Black 2/White 2 without a cover), and a DS game souldew doesn't
+  know is told apart by its game code. In these editions your team is also no longer mistaken for an opponent's party
+  that a battle left behind in the game's memory.
+- **Black/White and Black 2/White 2 in German, French and the other languages: a long battle stays a battle (#87).**
+  After about a minute and a half of any battle, souldew took it to be over – the "not caught, mark the area?"
+  question came up in the middle of the fight and the battle panel emptied. Now souldew recognises the battle itself in
+  these editions too and follows it to its real end, however long you take.
+- **Changing an encounter by hand no longer throws live tracking off (#91).** When you deleted a Pokémon live
+  tracking had filed and entered it again under another route, it came back to the old route by itself on the next
+  read and the new entry stayed “in your Box”; entering another Pokémon over a tracked one made souldew put the old
+  one back (“… evolved into …”). Now what you change by hand stays: a Pokémon you take off its encounter waits in
+  “From your game” until you assign it, the encounter you enter for it instead is linked to it, and the encounter
+  window can move a team member from one route to another in one step. Next to “Live tracking” in the play view,
+  a small button reads your team and PC from the game again and matches them with the run – what you entered by hand
+  is kept.
+- **A Pokémon you add by hand on the Route Board is found in your team (#92).** On the 3DS games (seen in Alpha
+  Sapphire) and wherever the game names a place differently than your route, a catch entered by hand kept saying
+  “in your Box” while the Pokémon was in your team. Now souldew links it when it's clearly that Pokémon – the only one
+  of its evolution line, with nothing you entered (level, nickname, shiny) speaking against it – in every game with
+  live tracking, Gen 1 and Gold/Silver included. When it's only likely, it waits in “From your game” with your route
+  already chosen, and it's never added a second time. The encounter window also offers a Pokémon that has evolved
+  since (a Pidgeotto for the Pidgey you entered).
+- **Joining a partner's new attempt no longer leaves souldew stuck (#69).** When you pressed “Join” while your game
+  was open, souldew closed the game and started it again right away – then “Your game is still running” and the old
+  “Run failed” notice piled up on top of each other, the new run never opened, and nothing seemed to react. Now the
+  game closes, you land on the new run's join page, and no other window pops up behind it. If souldew takes too long
+  to answer, the window says so and you can simply try again; a window that runs into a problem closes with a short
+  note instead of blocking the app.
+- **3DS: level caps for X/Y, Omega Ruby/Alpha Sapphire, Sun/Moon and Ultra Sun/Ultra Moon.** With the level cap rule
+  on, the 3DS games showed no cap at all. Now X/Y and Omega Ruby/Alpha Sapphire show the ace level of the next gym
+  leader (then the Elite Four) by the badges you have, read from your game. Sun/Moon and Ultra Sun/Ultra Moon have no
+  badges: there the cap follows the island challenge – the next trial's totem or kahuna – counted by the trial
+  Z-Crystals in your bag. The caps are the unmodified games' levels; in a randomized run that changed the trainers' or
+  totems' levels, the cap's tooltip says so.
+- **3DS on Windows PCs with an NVIDIA graphics card (#97, #98).** On some of these PCs the built-in 3DS player
+  couldn't start the game with the graphics card and fell back to running it without one – far too slow to play, and
+  it could stop after a while. The 3DS player now uses another kind of graphics memory when the usual kind fails on
+  such a card, as the Azahar developers' bug report found works (not yet tested on an NVIDIA PC). And when a game still
+  has to run without the graphics card, souldew now says so plainly – when it switches, when it runs slowly and when it
+  stops – and leads you to the Azahar app for 3DS games (Settings › Games), which plays the same games with
+  live tracking and can use the graphics card with OpenGL.
+- **Boundless Black 2: live tracking, checked with the real game.** The hack gave itself a game code of its own, so
+  souldew took it for an unknown game and read nothing. Now the library knows it as Boundless Black 2 (built on
+  Black 2), and live tracking was played with the real v1.0.8 from a new game to Route 19: the starter and its moves,
+  the rival battle, the places (Aspertia City, the Aspertia Gate, Route 19), wild Pokémon past Gen 5 (Skwovet, Pawmi)
+  and regional forms (Galarian Zigzagoon, Paldean Wooper – their types from the game, shown under the species' name and
+  picture), held items, abilities, and catches filed under Route 19. The hack's own level caps are shown (15 before
+  Cheren up to 74 for the Champion). Bianca's catching demo on Route 19 isn't taken for a battle of yours. Not
+  checked yet: catches sent to the PC (boxes 25–40 aren't read), places in Johto and Mega Evolution. The cheats, link
+  trades and battles and raids are off for it. Randomizing: the new-run assistant now says by name that souldew's
+  randomizer can't randomize a hack it doesn't know (Boundless Black 2, Unbound, Radical Red …) – the Nuzlocke or a
+  regular SoulLink still works.
+- **Sun/Moon and Ultra Sun/Ultra Moon: the battle helper follows your switches (#90).** In these games souldew only
+  guessed who was out from HP changes, so a Pokémon sent in without taking a hit was missed and the helper showed the
+  wrong one. Now souldew also reads the battle's own order of your Pokémon, which puts the one out first. Because we
+  couldn't check it in these games ourselves yet, souldew only trusts it once it has seen the order change in a battle,
+  and it goes back to guessing if the order ever contradicts what happens. Until then, tapping the right Pokémon in the
+  helper still fixes it. (X/Y and Omega Ruby/Alpha Sapphire have followed switches since 3.0.2.)
+- **"Music continues" in Black/White and Black 2/White 2 (English editions, #85).** Fast-forwarding mostly played the
+  game's sped-up sound, because souldew couldn't tell which song was playing. Now it reads the song from the game –
+  battle music included – and keeps it going at its normal speed and pitch from the game's own music, as in
+  HeartGold/SoulSilver, even for a song you haven't heard yet. Diamond/Pearl/Platinum and the other languages behave
+  as before.
+- **Illusion no longer gives itself away (Zorua, Zoroark – Black/White, Black 2/White 2, #83).** The battle panel
+  showed the real Pokémon while the game still showed its disguise. Now the panel shows the Pokémon it pretends to be
+  until a hit breaks the disguise – and if it kills one of yours, the real one is recorded as the killer.
+- **Sacred Gold, Storm Silver and other HeartGold/SoulSilver hacks: no more wrong level caps.** A run of any patched
+  HeartGold or SoulSilver got the level caps of Definitive HeartGold – a different hack with other trainers. Now only
+  the original games and Definitive HeartGold show caps (theirs); another hack on them shows no cap rather than a wrong
+  one, and the route list stays. A Definitive HeartGold ROM you patched yourself and linked to it in the library now
+  gets Definitive HeartGold's caps too (it had the original game's).
+- **Light Platinum: the right level caps again.** Since 3.0.2 its first gym showed a level cap of 64 – souldew took
+  the hack's post-game league for its badges. Now the caps follow the hack's own gym leaders (22 for the first gym up to
+  64 for the eighth) and end with the champion the badges lead to (77), not the post-game one.
+- **Omega Ruby/Alpha Sapphire: no more "Littleroot Town" on the place sign where you aren't.** It showed up in
+  Seafloor Cavern and the Cave of Origin: when the game hasn't set the map souldew usually reads, that read as
+  Littleroot Town. souldew now takes the place from the game's own save data then (the version without an update), or
+  shows no place rather than a wrong one. (Not yet tried in those two caves themselves.)
+- **DS screens side by side: the battle helper scrolls again (#99).** With the panel under the game, the battle
+  helper was cut off after a few lines – the matchups and your team's check were out of reach, with nothing to
+  scroll. Now every part of the panel scrolls on its own when it doesn't fit.
+- **You're told when a game runs in the slower browser emulator (#84).** When the fast player couldn't start a DS,
+  GBA or Game Boy game, souldew quietly switched to the browser emulator – the game ran, but fast-forward was much
+  slower and nothing said why. Now a short note says so (the next start tries the fast player again), with “Save
+  diagnostics” right there, and the diagnostics name the reason. If the fast player couldn't even be reached, the game
+  used to stay black; now it starts in the browser emulator as well. And when the fast player isn't tried at all –
+  switched off in Settings, or its files missing from the install (an antivirus can remove them) – “Save diagnostics”
+  says that first too.
+- **When the randomizer switch is greyed out, souldew says why (#78).** “This game can't be randomized” stood for
+  several different things. Now the new-run assistant tells them apart: if checking the game took too long or ran out
+  of memory (a busy or slower computer), it says so and offers “Check again”; if the randomizer can't read your copy of
+  the game (a release or language it doesn't know, or a changed or damaged file), it says that. “Save diagnostics” now
+  keeps the reason too.
+- **Cheats: “Your bag wasn't found” says why, and finds the bag in more Game Boy Advance games (#94).** In Emerald
+  and FireRed/LeafGreen, a version that keeps its save data in another place than the one souldew knows is now looked
+  for in the game's memory – and only used when that place is certain, so nothing is ever written to the wrong spot.
+  When the bag still can't be found, the details line of the message now names what didn't fit (as it already does for
+  the Game Boy games since 3.0.2, which search for the bag themselves, Yellow included).
+
+### Known issues
+
+- Boundless Black 2: regional forms (Galarian Zigzagoon, Paldean Wooper …) show the base species' name and picture
+  (their types are right), and catches sent to boxes 25–40 aren't read yet.
+- The hard level cap holds only in the English Ruby, Sapphire and Emerald for now; other games and versions show why
+  it isn't held there.
+- Cheats in Crystal Legacy: finding the bag hasn't been checked in the running hack yet – if it says “Your bag wasn't
+  found”, the details line in the message helps us fix it.
+- Sun/Moon and Ultra Sun/Ultra Moon: the battle helper trusts the game's battle order only after it has seen it change
+  once in a battle – until then, tap the right Pokémon in the helper if it shows the wrong one.
+
 ## 3.0.2
 
 - **DS Union Room: you see each other again (Black/White, from your running games).** When two players linked their

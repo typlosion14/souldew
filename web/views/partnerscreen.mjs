@@ -6,7 +6,7 @@
 // again. The layout math lives in lib/pslayout.mjs.
 //
 // Picture transport lives in SyncLink (lib/sync.mjs): WebRTC video when the direct link to that partner is up, small
-// encrypted stills every ~1.5 s over the relay otherwise. Only shown pictures watch – a folded dock costs nothing, as
+// encrypted stills over the relay otherwise (0.5–2 s apart, as the upload allows). Only shown pictures watch – a folded dock costs nothing, as
 // does the game in the corner (this view isn't there then).
 //
 // Nothing here takes the keyboard or the controller from the game: presses keep the focus in the game frame
@@ -25,6 +25,7 @@ import { tileColumns } from '../lib/playlayout.mjs';
 import { rpsFor } from '../lib/worldrps.mjs';
 import { artUrl } from '../lib/worldart.mjs';
 import { keepable, pictureLayers } from '../lib/pshold.mjs';
+import { videoParams } from '../lib/sync.mjs';
 
 const PREF = 'sl-partnerscreen'; // per computer – see lib/pslayout.mjs (runLayout)
 const STALE_MS = 20000; // a still picture older than this means the partner stopped sending
@@ -58,8 +59,9 @@ export function emuScreenSource(getEmu, system) {
   };
   return {
     system,
-    // 30 a second (15 looked choppy – ticket #71); the encoder still drops frames under load, never pixels
-    getStream: () => emu()?.captureStream?.(30) || null,
+    // 30 a second (15 looked choppy – ticket #71); the encoder still drops frames under load, never pixels (a 3DS game:
+    // the other way round – lib/sync.mjs videoParams)
+    getStream: () => emu()?.captureStream?.(videoParams(system).fps) || null,
     getSnapshot: (opts) => emu()?.snapshot?.(opts) || null,
     isActive: () => !!emu(),
     // paused (the pause button, Shared World's A menu, rock-paper-scissors): the picture stands still but stays

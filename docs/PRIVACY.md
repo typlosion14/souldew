@@ -142,6 +142,17 @@ For completeness – none of these carry anything about you beyond the request i
   #find-a-partner under your Discord name – like the bot's own form on Discord.
 - **Discord, only if you set it up:** a Discord webhook you enter for a run, or Live runs (Settings › Discord), which
   post the events you share.
+- **Your Discord status (“Playing souldew”):** while souldew runs, the desktop app tells the **Discord app on the same
+  computer** – over its local socket, not over the internet – what to show in your status: the game (a ROM hack by its
+  name), the mode (SoulLink, Nuzlocke, Play together, with how many of the run's players are online), the area and your
+  badges, when the game started, and the console; in the menus just “In the menus”. Discord then shows it to the people
+  who can see your status, like any game's. Never a run's name, an invite code, a file path or another player's name;
+  with streamer mode on, a game souldew doesn't know by name is called by its console only. The pictures come from
+  `souldew.app/assets/img/discord/` (Discord loads them). Nothing happens when Discord isn't running. Switch: Settings ›
+  Online › Discord › **“Show what I'm playing on Discord”** (on by default; `"discordActivity": false` in
+  `config.json`), and **“Show the area”** (`"discordArea": false`). Off: the status is cleared at once. The code:
+  [`web/lib/discordactivity.mjs`](../web/lib/discordactivity.mjs), [`server/lib/discordactivity.mjs`](../server/lib/discordactivity.mjs),
+  [`server/lib/discordipc.mjs`](../server/lib/discordipc.mjs).
 
 ## The Windows installer
 

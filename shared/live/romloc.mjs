@@ -16,6 +16,7 @@
 // structure (signature scans), not by fixed offsets; anything that doesn't validate gives null, never a guess.
 import { ndsHeader, listNdsFiles, parseNarc, ndsArm9, ndsFile } from '../nds.mjs';
 import { byteTable } from './charmap.mjs';
+import { baseCodeOf } from '../hackprofiles.mjs';
 
 const u16 = (b, o) => b[o] | (b[o + 1] << 8);
 const u32 = (b, o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
@@ -690,20 +691,22 @@ const GEN5 = {
 };
 
 function gen5Family(code) {
-  const c = String(code || '').slice(0, 3).toUpperCase();
+  const c = baseCodeOf(code).slice(0, 3); // (a hack with a code of its own reads as its base game: shared/hackprofiles.mjs)
   if (c === 'IRB' || c === 'IRA') return 'bw';
-  if (c === 'IRE' || c === 'IRD' || c === 'IMW') return 'b2w2'; // (IMW: Boundless Black 2)
+  if (c === 'IRE' || c === 'IRD') return 'b2w2';
   return null;
 }
 
-/** Zone headers (a/0/1/2: one file, 48 bytes per zone) → zone id → location name index. */
-export function gen5ZoneLocations(zones, wide = false) {
+/**
+ * Zone headers (a/0/1/2: one file, 48 bytes per zone) → zone id → location name index (the byte at +0x1A). The byte
+ * after it holds 0, 4 or 12 in every zone of Black 2 and Blaze Black 2 Redux (checked): flags, its low two bits never
+ * set. A zone that sets them belongs to a hack with more than 256 places (Boundless Black 2's Johto), whose name index
+ * may go on in those bits – not checked, so such a zone has no place (0) rather than the wrong one.
+ */
+export function gen5ZoneLocations(zones) {
   if (!zones || zones.length < 48 * 50 || zones.length % 48) return null;
   const map = [];
-  // The place index is the low byte of the u16 at +0x1A in the retail games (fewer than 256 places). A hack with more
-  // places (Boundless Black 2: 326, Johto and Kanto behind the Unova ones) uses the next bit too (up to 511), and the
-  // bits above are flags of the zone (the retail games' high byte is 0 – the byte alone stays the rule there).
-  for (let o = 0; o < zones.length; o += 48) map.push(wide ? (zones[o + 0x1a] | (zones[o + 0x1b] << 8)) & 0x1ff : zones[o + 0x1a]);
+  for (let o = 0; o < zones.length; o += 48) map.push(zones[o + 0x1b] & 3 ? 0 : zones[o + 0x1a]);
   return map;
 }
 
@@ -714,11 +717,10 @@ function gen5(rom, h, files) {
   const msgNarc = ndsFile(rom, 'a/0/0/2', files);
   if (!zoneNarc || !msgNarc) return null;
   const zones = parseNarc(zoneNarc)[0];
+  const map = gen5ZoneLocations(zones);
   const msg = parseNarc(msgNarc)[GEN5[family].msgFile];
-  if (!msg) return null;
+  if (!map || !msg) return null;
   const names = gen5PlaceNames(msg);
-  const map = gen5ZoneLocations(zones, names.length > 256);
-  if (!map) return null;
   // fail closed: nearly every zone must name an existing place, and most places must have a name
   const inRange = map.filter((v) => v < names.length).length;
   if (names.length < 50 || inRange < map.length * 0.95 || names.filter(Boolean).length < names.length * 0.6) return null;

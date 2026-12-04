@@ -7,6 +7,7 @@ import { speciesCeiling } from '/shared/live/romspecies.mjs';
 import { setTypeChart } from '/shared/typechart.mjs';
 import { formTypes, formSpriteId, formKind } from '/shared/forms.mjs';
 import { gbItemKey } from '/shared/giftitems.mjs';
+import { systemGeneration } from '/shared/romid.mjs';
 
 let P = null;
 let CATALOG = { games: [], hacks: [] };
@@ -413,9 +414,13 @@ export class RunData {
   }
 }
 
+/**
+ * The generation of a run's game the catalog doesn't name (another language – French White, Japanese Black 2 – or a ROM
+ * hack): by its system and, for a DS game, its game code – a Gen 5 game read as Gen 4 got Gen 4 place names (Route 1
+ * as "Pokémon League") and its catches went unfiled (#87).
+ */
 export function genFromSystem(game) {
   if (!game) return null;
-  // a Gen 5 ROM hack has no catalog game of its own to give the generation (its CRC isn't Black 2's): its game code does
-  if (game.system === 'nds' && /^(IR[ABDE]|IMW)/i.test(String(game.code || ''))) return 5;
-  return { gb: 1, gbc: 2, gba: 3, nds: 4 }[game.system] || (game.system === '3ds' ? game.generation || 6 : null);
+  if (game.system === '3ds') return game.generation || 6;
+  return systemGeneration(game.system, game.code);
 }

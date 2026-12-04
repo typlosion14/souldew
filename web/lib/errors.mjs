@@ -93,6 +93,7 @@ const TEXTS = {
   runIsLocal: () => t('err.runIsLocal', 'This run was created on this computer and can’t be replaced by a run pack'),
   notHost: () => t('err.notHost', 'Only the host can change the rules of this run'),
   badRules: () => t('err.badRules', 'Invalid rules'),
+  badDraw: () => t('err.badDraw', 'This draw isn’t valid'),
   noRomForPlayer: () => t('err.noRomForPlayer', 'No ROM for this player'),
   romNotBuilt: () => t('err.romNotBuilt', 'The ROM for this player hasn’t been built yet'),
   badPath: () => t('err.badPath', 'Invalid path'),

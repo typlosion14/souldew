@@ -11,8 +11,9 @@
 
 import { hasMega, megaXY } from '../forms.mjs';
 import { byteTable } from './charmap.mjs';
-import { ndsHeader, listNdsFiles, parseNarc, ndsFile } from '../nds.mjs';
+import { listNdsFiles, ndsFile, parseNarc } from '../nds.mjs';
 import { gen5Messages } from './romloc.mjs';
+import { baseCodeOf } from '../hackprofiles.mjs';
 
 /** Gen 3 text → string (null when a byte isn't a character of the table). */
 function decode(rom, o, n, table) {
@@ -218,7 +219,6 @@ export function gen3SpeciesMap(names, vanilla, dexNames, otherNames = []) {
  */
 export function romSpecies(rom, opts = {}) {
   try {
-    if (rom && rom.length >= 0x200 && !(rom[0xb2] === 0x96 && rom[3] === 0xea)) return dsSpecies(rom, opts);
     if (!rom || rom.length < 0x200 || rom[0xb2] !== 0x96 || rom[3] !== 0xea) return null;
     const t = gen3SpeciesNames(rom, opts.gen3Charset);
     if (!t) return null;
@@ -232,6 +232,94 @@ export function romSpecies(rom, opts = {}) {
     if (m.changed) Object.assign(out, { map: m.map, unknown: m.unknown });
     if (m.forms) out.forms = m.forms;
     return out;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Species data of a Gen 5 ROM (Black, White, Black 2, White 2 – and a hack with a game code of its own that is one of
+ * them: shared/hackprofiles.mjs). The retail games keep the National Dex number in the Pokémon's data, 1–649; a hack
+ * that added the later Pokémon (Boundless Black 2: 1,025 of them, 710–1085 in an order of its own) numbers those its own
+ * way – read here by the names in the ROM's species text, never by number. The text bank is the one in a/0/0/2 whose
+ * names 1–649 are the National Dex's (Black 2: bank 90 – 687 entries, the ones after 649 Egg, Bad Egg and placeholders).
+ * `opts` = { dexNames, dexNamesOther } as for romSpecies. → { gen: 5, engine: 'vanilla' | 'expanded', count, changed,
+ * map?, unknown?, source } (`map` only when a number past 649 names a Pokémon) or null. Never throws.
+ */
+export function gen5Species(rom, opts = {}) {
+  try {
+    if (!rom || rom.length < 0x200) return null;
+    const code = baseCodeOf(String.fromCharCode(...rom.subarray(0x0c, 0x10))).slice(0, 3);
+    if (!/^IR[ABDE]$/.test(code)) return null;
+    const dex = opts.dexNames || [];
+    if (dex.length < 650) return null;
+    const files = listNdsFiles(rom);
+    const narc = ndsFile(rom, 'a/0/0/2', files);
+    if (!narc) return null;
+    const banks = parseNarc(narc);
+    const lists = [dex, ...(opts.dexNamesOther || [])];
+    const isDex = (i, n) => lists.some((l) => l?.[i] && nameKey(l[i]) === nameKey(n));
+    for (let b = 0; b < banks.length; b++) {
+      // (the games' text writes ♀ and ♂ as the private characters U+246E / U+246D – shown here as ⑮ / ⑭)
+      const names = gen5Messages(banks[b]).map((n) => n.replace(/\u246e/g, '♀').replace(/\u246d/g, '♂'));
+      if (names.length < 650) continue;
+      let same = 0;
+      for (let i = 1; i <= 649; i++) if (isDex(i, names[i])) same++;
+      // (fail closed: a bank that isn't the species names – or a hack that renamed most of them – maps nothing)
+      if (same < 640) continue;
+      while (names.length > 650 && !names[names.length - 1]) names.pop();
+      // 1–649 keep their numbers (the retail games' own); the rest by name – Egg, Bad Egg and blank slots are no Pokémon
+      const vanilla = Array.from({ length: 650 }, (_, i) => i);
+      const m = gen3SpeciesMap(names.map((n, i) => (i > 649 && /^(egg|bad egg)$/i.test(n.trim()) ? '' : n)), vanilla, dex, opts.dexNamesOther || []);
+      for (const k of Object.keys(m.unknown)) if (Number(k) > 649 && !nameKey(names[k])) delete m.unknown[k];
+      // A translation shortens the names to the game's field (French: "Cupcanail", "Frissonil", "Bamboisel", "M.Glaquete") or
+      // spells one its own way ("Blindépik"): an entry left over is matched to the one Pokémon no other entry has, whose
+      // name it nearly is – the same first letter, and clearly closer to it than to any other free one.
+      const used = new Set(m.map.filter(Boolean));
+      const free = [];
+      for (const list of lists) (list || []).forEach((n, id) => { if (n && id && !used.has(id)) free.push([id, nameKey(n)]); });
+      for (const i of Object.keys(m.unknown).map(Number)) {
+        const key = nameKey(m.unknown[i]);
+        if (i < 710 || key.length < 6) continue;
+        const near = new Map();
+        for (const [id, k] of free) if (k[0] === key[0]) near.set(id, Math.min(near.get(id) ?? 99, distance(key, k)));
+        const best = [...near.entries()].sort((x, y) => x[1] - y[1]);
+        if (best.length && best[0][1] <= 3 && (best.length === 1 || best[1][1] - best[0][1] >= 2)) {
+          m.map[i] = best[0][0];
+          delete m.unknown[i];
+          used.add(best[0][0]);
+          m.changed++;
+        }
+      }
+      const mapped = m.map.filter((v, i) => i > 649 && v > 0).length;
+      const out = { gen: 5, engine: mapped ? 'expanded' : 'vanilla', count: names.length - 1, changed: m.changed, source: { msg: `a/0/0/2#${b}` } };
+      if (mapped) Object.assign(out, { map: m.map, unknown: m.unknown });
+      return out;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A Gen 5 hack's own item names (Boundless Black 2: 1,179 items, numbered its own way past Black 2's 638): the text bank
+ * in a/0/0/2 that names items 1–4 Master, Ultra, Great and Poké Ball and has more entries than the retail games' 639.
+ * → names by the game's item number, or null (a retail game – its numbers are the app's own – or no such bank).
+ */
+export function gen5ItemNames(rom) {
+  try {
+    const files = listNdsFiles(rom);
+    const narc = ndsFile(rom, 'a/0/0/2', files);
+    if (!narc) return null;
+    const want = ['MASTERBALL', 'ULTRABALL', 'GREATBALL', 'POKEBALL'];
+    for (const buf of parseNarc(narc)) {
+      const names = gen5Messages(buf);
+      if (names.length <= 639 || !want.every((w, i) => nameKey(names[i + 1]) === w)) continue;
+      while (names.length && !names[names.length - 1]) names.pop();
+      return names.length > 639 ? names : null;
+    }
+    return null;
   } catch {
     return null;
   }
@@ -492,62 +580,4 @@ export function gen3MoveMap(names, lists = []) {
     if (id && id !== i) moved++;
   }
   return { map, changed, moved };
-}
-
-// ---------------------------------------------------------------- DS (Gen 5 ROM hacks with more Pokémon)
-
-// The retail Gen 5 games number their species like the National Dex (1–649) and keep the names in a/0/0/2 file 90
-// (Black/White: 70). A hack that added later generations (Boundless Black 2: 1,086 names, Gen 6–9 from about #710 on,
-// in its own order) puts the new Pokémon behind the retail ones: the struct's species is an index into that table.
-const DS_NAME_FILE = { IRB: 70, IRA: 70, IRE: 90, IRD: 90, IMW: 90 };
-
-/**
- * A Gen 5 DS ROM's species → National Dex number, read from the ROM's name table: { gen: 5, engine: 'ds', count,
- * changed, map, unknown, source } – only for a ROM with more species than the retail 649 (anything else keeps the
- * National numbers the struct stores: null). Never throws.
- */
-export function dsSpecies(rom, opts = {}) {
-  try {
-    const h = ndsHeader(rom);
-    const code = h.code.slice(0, 3);
-    const file = DS_NAME_FILE[code];
-    if (!file) return null;
-    const files = listNdsFiles(rom);
-    const msgNarc = ndsFile(rom, 'a/0/0/2', files);
-    const msg = msgNarc ? parseNarc(msgNarc)[file] : null;
-    if (!msg) return null;
-    const names = gen5Messages(msg);
-    while (names.length && !names[names.length - 1]) names.pop();
-    if (names.length <= 660) return null; // (the retail games: 649 species + a few extra entries)
-    const vanilla = Array.from({ length: 650 }, (_, i) => i);
-    const m = gen3SpeciesMap(['', ...names.slice(1)], vanilla, opts.dexNames || [], opts.dexNamesOther || []);
-    // the retail 1–649 keep their number whatever the name's glyphs (the ROM's Nidoran ♀/♂ are circled digits)
-    for (let i = 1; i <= 649; i++) {
-      m.map[i] = i;
-      delete m.unknown[i];
-    }
-    // A translation shortens the names to the game's field (French: "Cupcanail", "Frissonil", "Bamboisel", "M.Glaquete") or
-    // spells one its own way ("Blindépik"): an entry left over is matched to the one Pokémon no other entry has, whose
-    // name it nearly is – the same first letter, and clearly closer to it than to any other free one.
-    const used = new Set(m.map.filter(Boolean));
-    const free = [];
-    for (const list of [opts.dexNames, ...(opts.dexNamesOther || [])]) (list || []).forEach((n, id) => { if (n && id && !used.has(id)) free.push([id, nameKey(n)]); });
-    for (const i of Object.keys(m.unknown).map(Number)) {
-      const key = nameKey(m.unknown[i]);
-      if (i < 710 || key.length < 6) continue;
-      const near = new Map();
-      for (const [id, k] of free) if (k[0] === key[0]) near.set(id, Math.min(near.get(id) ?? 99, distance(key, k)));
-      const best = [...near.entries()].sort((x, y) => x[1] - y[1]);
-      if (best.length && best[0][1] <= 3 && (best.length === 1 || best[1][1] - best[0][1] >= 2)) {
-        m.map[i] = best[0][0];
-        delete m.unknown[i];
-        used.add(best[0][0]);
-        m.changed++;
-      }
-    }
-    // (entries 650–709 are the retail games' test and prop leftovers: "Egg", "Bad Egg", "UFO", "Prop U1" … – not Pokémon)
-    return { gen: 5, engine: 'ds', count: names.length - 1, changed: m.changed, map: m.map, unknown: m.unknown, source: { msg: `a/0/0/2#${file}` } };
-  } catch {
-    return null;
-  }
 }
